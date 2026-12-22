@@ -1,0 +1,15 @@
+# Plan pour Render ("Blueprint") : un seul service web gratuit, construit avec le Dockerfile.
+services:
+  - type: web
+    name: jeu-de-la-perm
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    envVars:
+      # clé secrète pour télécharger toutes les parties enregistrées (Render la génère ; voir Environment)
+      - key: PERM_CLE
+        generateValue: true
+      # niveau maximal du bot en ligne (le processeur gratuit est faible)
+      - key: PERM_PROF_MAX
+        value: "2"

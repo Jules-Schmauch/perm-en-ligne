@@ -1,0 +1,77 @@
+//! Enregistrement et relecture des parties (format texte, une ligne par décision).
+//!   D lignes colonnes premier deck0 deck1 mode0 mode1
+//!   C joueur h|b texte_de_l_action
+//!   N pseudo0<TAB>pseudo1      (facultatif)
+//!   F gagnant:0|gagnant:1|nulle|abandon
+//! Le 8e champ de D (pf1/pf0) dit si la règle « premier point fermé » s'appliquait (absent = non).
+
+use crate::gabarits::NOMS;
+use crate::jeu::*;
+
+pub struct Partie {
+    pub rows: i32,
+    pub cols: i32,
+    pub premier: u8,
+    pub decks: Vec<Vec<u8>>,
+    pub coups: Vec<(u8, bool, String)>, // joueur, humain, texte d'action
+    pub fin: String,
+    pub pf: bool,                       // règle du premier point fermé en vigueur
+    pub pseudos: Vec<String>,
+}
+
+pub fn id_figure(n: &str) -> Option<u8> {
+    NOMS.iter().position(|x| *x == n).map(|i| i as u8)
+}
+
+pub fn nouveau_jeu(rows: i32, cols: i32, premier: u8, decks: &[Vec<u8>], regles: Regles) -> Jeu {
+    Jeu::new(decks.to_vec(), rows, cols, regles, premier)
+}
+
+pub fn entete(rows: i32, cols: i32, premier: u8, decks: &[Vec<u8>], modes: &[&str], pf: bool) -> String {
+    let d: Vec<String> = decks.iter().map(|d| d.iter().map(|&i| NOMS[i as usize]).collect::<Vec<_>>().join(",")).collect();
+    format!("D {} {} {} {} {} {} {} {}\n", rows, cols, premier, d[0], d[1], modes[0], modes[1], if pf { "pf1" } else { "pf0" })
+}
+
+pub fn lire(chemin: &std::path::Path) -> Option<Partie> {
+    let t = std::fs::read_to_string(chemin).ok()?;
+    let mut p = Partie { rows: 12, cols: 12, premier: 0, decks: vec![], coups: vec![], fin: String::new(), pf: false, pseudos: vec![] };
+    for l in t.lines() {
+        if let Some(r) = l.strip_prefix("D ") {
+            let v: Vec<&str> = r.split(' ').collect();
+            if v.len() < 5 {
+                return None;
+            }
+            p.rows = v[0].parse().ok()?;
+            p.cols = v[1].parse().ok()?;
+            p.premier = v[2].parse().ok()?;
+            p.pf = v.get(7).map(|x| x.trim() == "pf1").unwrap_or(false);
+            for d in &v[3..5] {
+                let mut ids = vec![];
+                for n in d.split(',') {
+                    ids.push(id_figure(n)?);
+                }
+                p.decks.push(ids);
+            }
+        } else if let Some(r) = l.strip_prefix("C ") {
+            let mut it = r.splitn(3, ' ');
+            let j: u8 = it.next()?.parse().ok()?;
+            let h = it.next()? == "h";
+            let a = it.next()?.trim_end().to_string();
+            p.coups.push((j, h, a));
+        } else if let Some(r) = l.strip_prefix("N ") {
+            p.pseudos = r.split('\t').map(|x| x.trim().to_string()).collect();
+        } else if let Some(r) = l.strip_prefix("F ") {
+            p.fin = r.trim().to_string();
+        }
+    }
+    if p.decks.len() == 2 {
+        Some(p)
+    } else {
+        None
+    }
+}
+
+/// Trouve l'action légale dont le texte correspond.
+pub fn trouver(j: &Jeu, texte: &str) -> Option<Action> {
+    j.actions_legales().into_iter().find(|a| j.texte_action(a).trim_end() == texte.trim_end())
+}

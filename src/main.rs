@@ -48,6 +48,7 @@ fn verifier(chemin: &str) {
                 let mut rg = Regles::default();
                 rg.tours_max = Some(45);
                 rg.premier_ferme = false; // la référence Python n'a pas cette règle
+                rg.auto_passer = false;
                 j = Some(Jeu::new(decks, rows, cols, rg, premier));
                 parties += 1;
                 ep = 0;

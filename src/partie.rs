@@ -2,6 +2,7 @@
 //!   D lignes colonnes premier deck0 deck1 mode0 mode1
 //!   C joueur h|b texte_de_l_action
 //!   N pseudo0<TAB>pseudo1      (facultatif)
+//!   U                          (annule le dernier coup)
 //!   F gagnant:0|gagnant:1|nulle|abandon
 //! Le 8e champ de D (pf1/pf0) dit si la règle « premier point fermé » s'appliquait (absent = non).
 
@@ -15,6 +16,7 @@ pub struct Partie {
     pub decks: Vec<Vec<u8>>,
     pub coups: Vec<(u8, bool, String)>, // joueur, humain, texte d'action
     pub fin: String,
+    pub ap: bool,                       // passage automatique de la phase tactique
     pub pf: bool,                       // règle du premier point fermé en vigueur
     pub pseudos: Vec<String>,
 }
@@ -27,14 +29,14 @@ pub fn nouveau_jeu(rows: i32, cols: i32, premier: u8, decks: &[Vec<u8>], regles:
     Jeu::new(decks.to_vec(), rows, cols, regles, premier)
 }
 
-pub fn entete(rows: i32, cols: i32, premier: u8, decks: &[Vec<u8>], modes: &[&str], pf: bool) -> String {
+pub fn entete(rows: i32, cols: i32, premier: u8, decks: &[Vec<u8>], modes: &[&str], pf: bool, ap: bool) -> String {
     let d: Vec<String> = decks.iter().map(|d| d.iter().map(|&i| NOMS[i as usize]).collect::<Vec<_>>().join(",")).collect();
-    format!("D {} {} {} {} {} {} {} {}\n", rows, cols, premier, d[0], d[1], modes[0], modes[1], if pf { "pf1" } else { "pf0" })
+    format!("D {} {} {} {} {} {} {} {} {}\n", rows, cols, premier, d[0], d[1], modes[0], modes[1], if pf { "pf1" } else { "pf0" }, if ap { "ap1" } else { "ap0" })
 }
 
 pub fn lire(chemin: &std::path::Path) -> Option<Partie> {
     let t = std::fs::read_to_string(chemin).ok()?;
-    let mut p = Partie { rows: 12, cols: 12, premier: 0, decks: vec![], coups: vec![], fin: String::new(), pf: false, pseudos: vec![] };
+    let mut p = Partie { rows: 12, cols: 12, premier: 0, decks: vec![], coups: vec![], fin: String::new(), ap: false, pf: false, pseudos: vec![] };
     for l in t.lines() {
         if let Some(r) = l.strip_prefix("D ") {
             let v: Vec<&str> = r.split(' ').collect();
@@ -44,6 +46,7 @@ pub fn lire(chemin: &std::path::Path) -> Option<Partie> {
             p.rows = v[0].parse().ok()?;
             p.cols = v[1].parse().ok()?;
             p.premier = v[2].parse().ok()?;
+            p.ap = v.get(8).map(|x| x.trim() == "ap1").unwrap_or(false);
             p.pf = v.get(7).map(|x| x.trim() == "pf1").unwrap_or(false);
             for d in &v[3..5] {
                 let mut ids = vec![];
@@ -58,6 +61,8 @@ pub fn lire(chemin: &std::path::Path) -> Option<Partie> {
             let h = it.next()? == "h";
             let a = it.next()?.trim_end().to_string();
             p.coups.push((j, h, a));
+        } else if l.trim_end() == "U" {
+            p.coups.pop(); // dernier coup annulé
         } else if let Some(r) = l.strip_prefix("N ") {
             p.pseudos = r.split('\t').map(|x| x.trim().to_string()).collect();
         } else if let Some(r) = l.strip_prefix("F ") {

@@ -35,6 +35,8 @@ struct Etat {
     fin_ecrite: bool,
     decks: Vec<Vec<u8>>,
     abandon: bool,
+    initial: Jeu,                       // état de départ : sert à rejouer la partie pour annuler un coup
+    histo: Vec<(u8, Action, bool)>,      // (joueur, action, humain)
 }
 
 struct Salle {
@@ -362,7 +364,7 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
         Some(e) => e,
     };
     let j = &e.jeu;
-    out.push_str(&format!("\"phase\":\"jeu\",\"R\":{},\"C\":{},\"abandon\":{},\"pf\":{},", j.rows, j.cols, e.abandon, j.regles.premier_ferme));
+    out.push_str(&format!("\"phase\":\"jeu\",\"R\":{},\"C\":{},\"abandon\":{},\"pf\":{},\"annulable\":{},", j.rows, j.cols, e.abandon, j.regles.premier_ferme, nb_a_annuler(s, moi).is_some()));
     // points : [case, proprietaire, masque fermes, bouclier]
     let pts: Vec<String> = (0..j.nb_cases())
         .filter(|&c| j.pts[c] != AUCUN)
@@ -478,10 +480,9 @@ fn enregistrer(e: &mut Etat, p: u8, humain: bool, a: &Action) {
     ajouter(&e.fichier, &format!("C {} {} {}\n", p, if humain { "h" } else { "b" }, t));
 }
 
-fn appliquer(e: &mut Etat, a: &Action, humain: bool) {
-    let p = e.jeu.decideur().unwrap();
+/// Applique une action à l'état (journal, cases du dernier tour, moteur) sans toucher au fichier.
+fn appliquer_etat(e: &mut Etat, a: &Action, p: u8) {
     let tour = e.jeu.tour_n;
-    enregistrer(e, p, humain, a);
     let l = libelle(&e.jeu, a);
     e.journal.push((p, tour, l));
     let pi = p as usize;
@@ -495,6 +496,13 @@ fn appliquer(e: &mut Etat, a: &Action, humain: bool) {
         }
     }
     e.jeu.jouer(a);
+}
+
+fn appliquer(e: &mut Etat, a: &Action, humain: bool) {
+    let p = e.jeu.decideur().unwrap();
+    enregistrer(e, p, humain, a);
+    e.histo.push((p, a.clone(), humain));
+    appliquer_etat(e, a, p);
     if e.jeu.fini() && !e.fin_ecrite {
         e.fin_ecrite = true;
         let f = match e.jeu.gagnant {
@@ -503,6 +511,60 @@ fn appliquer(e: &mut Etat, a: &Action, humain: bool) {
         };
         ajouter(&e.fichier, &f);
     }
+}
+
+/// Combien d'actions faut-il retirer pour annuler le dernier coup de ce joueur ? None = impossible.
+/// - contre le bot : on retire aussi les réponses du bot qui ont suivi ;
+/// - même écran : une action ;
+/// - en ligne : seulement si l'adversaire n'a pas encore joué depuis.
+fn nb_a_annuler(s: &Salle, moi: &[u8]) -> Option<usize> {
+    let e = s.etat.as_ref()?;
+    if e.jeu.fini() || moi.is_empty() {
+        return None;
+    }
+    let n = e.histo.len();
+    if s.jetons[0] == s.jetons[1] && !s.bot[0] && !s.bot[1] {
+        return if n > 0 { Some(1) } else { None }; // même écran
+    }
+    let mut k = 0;
+    while k < n {
+        let (p, _, humain) = &e.histo[n - 1 - k];
+        k += 1;
+        if moi.contains(p) && *humain {
+            return Some(k);
+        }
+        if !s.bot[*p as usize] {
+            return None; // un autre humain a joué entre-temps
+        }
+    }
+    None
+}
+
+fn annuler_api(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> {
+    let sa = trouver_salle(ctx, f.get("salle").map(|x| x.as_str()).unwrap_or(""))?;
+    let mut s = verrou(&sa);
+    let jeton = f.get("jeton").cloned().unwrap_or_default();
+    let moi = mes_sieges(&s, &jeton);
+    let k = nb_a_annuler(&s, &moi).ok_or("rien à annuler pour le moment")?;
+    {
+        let e = s.etat.as_mut().unwrap();
+        let n = e.histo.len() - k;
+        e.histo.truncate(n);
+        e.jeu = e.initial.clone();
+        e.journal.clear();
+        e.derniers = [vec![], vec![]];
+        e.dernier_tour = [-1, -1];
+        let h: Vec<(u8, Action, bool)> = e.histo.clone();
+        for (p, a, _) in &h {
+            appliquer_etat(e, a, *p);
+        }
+        for _ in 0..k {
+            ajouter(&e.fichier, "U\n");
+        }
+    }
+    s.version += 1;
+    s.activite = Instant::now();
+    Ok(json_salle(&s, &moi, ctx))
 }
 
 fn avancer_bots(s: &mut Salle) {
@@ -530,8 +592,8 @@ fn lire_deck(txt: &str) -> Result<Vec<u8>, String> {
     let mut u = d.clone();
     u.sort();
     u.dedup();
-    if u.len() != 5 || d.len() != 5 {
-        return Err("chaque deck doit contenir 5 figures différentes".into());
+    if u.len() != d.len() || d.is_empty() || d.len() > NOMS.len() {
+        return Err("un deck contient de 1 à 17 figures, toutes différentes".into());
     }
     Ok(d)
 }
@@ -548,7 +610,9 @@ fn demarrer(s: &mut Salle) {
     s.dernier_premier = Some(premier);
     let mut regles = Regles::default();
     regles.premier_ferme = s.pf;
+    regles.auto_passer = true;
     let jeu = nouveau_jeu(s.taille, s.taille, premier, &decks, regles);
+    let initial = jeu.clone();
     let w = if s.appris { lire_poids(FICHIER_POIDS).unwrap_or_else(poids_defaut) } else { poids_defaut() };
     let budget = match s.prof {
         1 => None,
@@ -560,7 +624,7 @@ fn demarrer(s: &mut Salle) {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let fichier = format!("{}/partie-{}-{}-{}.txt", DOSSIER, stamp, s.code, s.nb_manches);
     let mode_txt = |b: bool| if b { "bot" } else { "humain" };
-    ajouter(&fichier, &entete(s.taille, s.taille, premier, &decks, &[mode_txt(s.bot[0]), mode_txt(s.bot[1])], s.pf));
+    ajouter(&fichier, &entete(s.taille, s.taille, premier, &decks, &[mode_txt(s.bot[0]), mode_txt(s.bot[1])], s.pf, true));
     ajouter(&fichier, &format!("N {}\t{}\n", s.pseudos[0].replace('\t', " "), s.pseudos[1].replace('\t', " ")));
     s.etat = Some(Etat {
         jeu,
@@ -572,6 +636,8 @@ fn demarrer(s: &mut Salle) {
         fin_ecrite: false,
         decks,
         abandon: false,
+        initial,
+        histo: vec![],
     });
     avancer_bots(s);
 }
@@ -982,6 +1048,10 @@ fn traiter(mut flux: TcpStream, ctx: Arc<Contexte>) {
         }
         ("POST", "/api/revanche") => {
             let r = revanche(&ctx, &f);
+            json_ou_erreur(&mut flux, r)
+        }
+        ("POST", "/api/annuler") => {
+            let r = annuler_api(&ctx, &f);
             json_ou_erreur(&mut flux, r)
         }
         ("POST", "/api/abandon") => {

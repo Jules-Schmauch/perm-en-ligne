@@ -41,6 +41,8 @@ pub struct Regles {
     pub tours_max: Option<i32>,
     /// Le premier point posé par le premier joueur est fermé d'office (compense son avantage).
     pub premier_ferme: bool,
+    /// La phase tactique se termine toute seule quand « passer » est la seule action possible.
+    pub auto_passer: bool,
 }
 
 impl Default for Regles {
@@ -57,6 +59,7 @@ impl Default for Regles {
             cibles_propres: true,
             tours_max: None,
             premier_ferme: true,
+            auto_passer: true,
         }
     }
 }
@@ -403,7 +406,7 @@ impl Jeu {
         u
     }
     fn disponible(&self, p: u8, nom: u8) -> bool {
-        if (nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5) && self.usages & (1 << nom) != 0 {
+        if (nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 || nom == NEUTRE_FIG) && self.usages & (1 << nom) != 0 {
             return false;
         }
         if nom == ZIGZAG && self.zigzag_utilise & (1 << p) != 0 {
@@ -629,6 +632,7 @@ impl Jeu {
             Frame::Sacrifier { p, .. } => {
                 (0..m).filter(|&c| self.pts[c as usize] == *p as i8).map(Action::Sacrifier).collect()
             }
+            Frame::Bouclier { p, .. } if !(0..m).any(|c| self.pts[c as usize] == *p as i8 && !self.boucliers[c as usize]) => vec![], // tous ses points sont protégés : le reste est facultatif
             Frame::Bouclier { .. } => (0..m)
                 .filter(|&c| {
                     let o = self.pts[c as usize];
@@ -866,6 +870,7 @@ impl Jeu {
             let c = cases[0];
             self.fermes[c as usize] |= 1 << p;
             self.interdits[c as usize] = false;
+            self.usages |= 1 << nom;
             self.pile.push(Frame::Poser { p, n: 1, mode: Mode::Neutre });
             return;
         }
@@ -979,7 +984,7 @@ impl Jeu {
                 }
                 continue;
             }
-            let libre = !matches!(f, Frame::Tactique(_) | Frame::Reaction { .. });
+            let libre = !matches!(f, Frame::Reaction { .. }) && (self.regles.auto_passer || !matches!(f, Frame::Tactique(_)));
             if opts.len() == 1 && libre {
                 let a = opts[0].clone();
                 self.appliquer_action(&a);
@@ -1133,5 +1138,42 @@ mod tests {
         let c = if let Action::Poser(c) = a { c } else { unreachable!() };
         j.jouer(&a);
         assert!(!j.ferme_par(c, 0));
+    }
+
+    #[test]
+    fn neutre_dans_une_figure() {
+        let d: Vec<u8> = vec![ANGLE, LIGNE, NEUTRE_FIG, ZIGZAG, NIVEAU];
+        let mut j = Jeu::new(vec![d.clone(), d.clone()], 12, 12, Regles::default(), 0);
+        let p = j.decideur().unwrap();
+        for &c in &[j.cell(5, 5), j.cell(5, 6)] {
+            j.pts[c as usize] = p as i8;
+        }
+        let n = j.cell(6, 5);
+        j.pts[n as usize] = NEUTRE;
+        j.naissance[n as usize] = -5;
+        j.pile = vec![Frame::Tactique(p)];
+        let fs = j.formations(p);
+        let ok = fs.iter().any(|a| matches!(a, Action::Former { nom, cases, .. } if *nom == ANGLE && cases.contains(&n)));
+        assert!(ok, "angle avec le point neutre absent des formations");
+    }
+
+    #[test]
+    fn bouclier_facultatif_si_tous_proteges() {
+        let d: Vec<u8> = vec![SPIRALE, LIGNE, ANGLE, ZIGZAG, NIVEAU];
+        let mut j = Jeu::new(vec![d.clone(), d.clone()], 12, 12, Regles::default(), 0);
+        let p = j.decideur().unwrap();
+        let (a, b, o) = (j.cell(2, 2), j.cell(2, 3), j.cell(8, 8));
+        j.pts[a as usize] = p as i8;
+        j.pts[b as usize] = p as i8;
+        j.pts[o as usize] = (1 - p) as i8;
+        j.boucliers[a as usize] = true;
+        j.pile = vec![Frame::Tactique(p), Frame::Bouclier { p, n: 6 }];
+        // b n'est pas protégé : on doit encore placer des boucliers
+        assert!(j.actions_legales().iter().any(|x| matches!(x, Action::Bouclier(_))));
+        j.boucliers[b as usize] = true;
+        // tous mes points sont protégés : plus rien d'obligatoire, la pile retombe sur la tactique
+        j.avancer();
+        assert!(!j.pile.iter().any(|f| matches!(f, Frame::Bouclier { .. })), "la pile des boucliers aurait dû se vider");
+        assert!(!j.boucliers[o as usize], "aucun bouclier forcé sur l'adversaire");
     }
 }

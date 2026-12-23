@@ -124,7 +124,7 @@ small.note{color:var(--muted)}
  </div>
  <aside id="lateral">
   <div class="carte" id="joueurs"></div>
-  <div class="carte" id="cartePilote"><div id="bandeau"></div><div id="aide"></div><div id="actions"></div></div>
+  <div class="carte" id="cartePilote"><div id="bandeau"></div><div id="aide"></div><div id="actions"></div><div id="zoneAnnuler" style="margin-top:8px"></div></div>
   <div class="carte" id="carteJournal"><b>Journal</b><div id="journal"></div><div id="pied" style="margin-top:8px"></div></div>
  </aside>
 </main>
@@ -140,8 +140,11 @@ small.note{color:var(--muted)}
  <div class="ligne"><label><input type="checkbox" id="pf" checked> Le premier point du premier joueur est fermé d'office</label></div>
  <div class="ligne" id="ligBot"><label>Niveau du bot <select id="prof"><option value="1">Rapide</option><option value="2" selected>Fort (jusqu'à ~4 s par coup)</option><option value="3">Très fort (jusqu'à ~15 s par coup)</option></select></label>
   <label>Style <select id="style"><option value="base">Standard</option><option value="appris" id="optAppris">Appris de mes parties</option></select></label></div>
- <b id="titreD0">Mon deck</b> <small>(5 figures — survolez ou touchez pour voir la figure)</small><div class="deck" id="d0"></div>
- <div id="blocD1"><b id="titreD1">Deck de l'adversaire</b><div class="deck" id="d1"></div></div>
+ <div class="ligne"><label>Figures dans <span id="qui0">mon deck</span> <input type="number" id="nbFig" value="5" min="1" max="17" style="width:64px"></label>
+  <label id="lblNb1" style="display:none">Figures dans le deck du joueur 2 <input type="number" id="nbFig1" value="5" min="1" max="17" style="width:64px"></label>
+  <small class="note">(5 par défaut ; les bots gardent 5)</small></div>
+ <b id="titreD0">Mon deck</b> <small id="cptD0"></small> <small>— survolez ou touchez ⓘ pour voir la figure</small><div class="deck" id="d0"></div>
+ <div id="blocD1"><b id="titreD1">Deck de l'adversaire</b> <small id="cptD1"></small><div class="deck" id="d1"></div></div>
  <div class="ligne"><button type="button" id="bEquilibre">Decks équilibrés</button><button type="button" id="bAlea">Decks au hasard</button><span style="flex:1"></span>
   <button value="x">Annuler</button><button value="ok" class="p" id="bGo">Jouer</button></div>
 </form></dialog>
@@ -254,19 +257,22 @@ $('bAideMemoire').onclick=()=>ouvrirAide();
 
 /* ============ Sélecteurs de deck ============ */
 const EQ=['angle','ligne','resa_fig','zigzag','sacrifice_ouv'];
-function fabriquerPicker(cont){
+function fabriquerPicker(cont,maxFn=()=>5){
  const api_={get:()=>[...cont.querySelectorAll('input:checked')].map(i=>i.value),
-  set(l){cont.querySelectorAll('input').forEach(i=>i.checked=l.includes(i.value));maj()}};
+  set(l){cont.querySelectorAll('input').forEach(i=>i.checked=l.includes(i.value));maj()},
+  trim(){const c=[...cont.querySelectorAll('input:checked')];c.slice(maxFn()).forEach(i=>i.checked=false);maj()}};
  function maj(){cont.querySelectorAll('label').forEach(l=>l.classList.toggle('on',l.querySelector('input').checked))}
  cont.innerHTML='';
  S0.noms.forEach(n=>{const l=document.createElement('label');l.innerHTML=`<input type="checkbox" value="${n}"> ${H((FIG[n]||{t:n}).t)} <span class="info" title="Voir la figure">ⓘ</span>`;
-  const i=l.querySelector('input');i.onchange=()=>{if(api_.get().length>5)i.checked=false;maj()};
+  const i=l.querySelector('input');i.onchange=()=>{if(api_.get().length>maxFn())i.checked=false;maj()};
   l.querySelector('.info').onclick=e=>{e.preventDefault();e.stopPropagation();cacherBulle();ouvrirAide(n)};
   l.onmouseenter=()=>{if(matchMedia('(hover:hover)').matches)montrerBulle(n,l)};l.onmouseleave=cacherBulle;
   cont.appendChild(l)});
  return api_}
 let P0=null,P1=null;
-function batirPickers(){P0=fabriquerPicker($('d0'));P1=fabriquerPicker($('d1'));P0.set(EQ);P1.set(EQ)}
+const nbF=id=>Math.min(17,Math.max(1,parseInt($(id).value)||5));
+function batirPickers(){P0=fabriquerPicker($('d0'),()=>nbF('nbFig'));P1=fabriquerPicker($('d1'),()=>$('adv').value=='ecran'?nbF('nbFig1'):5);P0.set(EQ);P1.set(EQ);
+ $('nbFig').oninput=()=>{P0.trim();majFormulaire()};$('nbFig1').oninput=()=>{P1.trim();majFormulaire()}}
 $('bEquilibre').onclick=()=>{P0.set(EQ);P1.set(EQ)};
 $('bAlea').onclick=()=>{for(const P of [P0,P1])P.set([...S0.noms].sort(()=>Math.random()-.5).slice(0,5))};
 function majFormulaire(){const a=$('adv').value;
@@ -274,6 +280,8 @@ function majFormulaire(){const a=$('adv').value;
  $('ligSiege').querySelector('label').style.display=a=='ecran'?'none':'';
  $('blocD1').style.display=a=='ami'?'none':'';
  $('titreD0').textContent=a=='ecran'?'Deck du joueur 1':'Mon deck';
+ $('qui0').textContent=a=='ecran'?'le deck du joueur 1':'mon deck';$('lblNb1').style.display=a=='ecran'?'':'none';
+ $('cptD0').textContent='('+nbF('nbFig')+' figure(s))';$('cptD1').textContent='('+(a=='ecran'?nbF('nbFig1'):5)+' figure(s))';
  $('titreD1').textContent=a=='ecran'?'Deck du joueur 2':'Deck de l\'adversaire';
  $('optAppris').disabled=!S0.poids_appris;if(S0.nuage)$('optAppris').style.display='none'}
 $('adv').onchange=majFormulaire;
@@ -366,13 +374,13 @@ function dessiner(pan=true){
  const pos=c=>[(c%C)*T,Math.floor(c/C)*T];
  const ctr=c=>{const [x,y]=pos(c);return [x+T/2,y+T/2]};
  const fondFig={};S.figs.forEach(f=>f.cases.forEach(c=>fondFig[c]=f));
- const peut=humainDecide();
+ const peut=humainDecide();const zones={};
  for(let c=0;c<R*C;c++){const [x,y]=pos(c);
   const r=el('rect',{x,y,width:T,height:T,fill:'transparent',stroke:'var(--grid)','stroke-width':1},g);
   if(surb.has(c)){r.setAttribute('fill','var(--ok)');r.setAttribute('fill-opacity','.35')}
   const clic=peut&&(cand?fc[c]:cellules[c]);
   if(clic){const ring=(S.kind=='poser'&&!cand)?el('rect',{x:x+14,y:y+14,width:T-28,height:T-28,rx:4,fill:'var(--ok)',opacity:.35},g):el('rect',{x:x+2,y:y+2,width:T-4,height:T-4,rx:6,fill:'none',stroke:'var(--ok)','stroke-width':2,'stroke-dasharray':cand?'0':'4 3',opacity:.85},g);
-   const z=el('rect',{x,y,width:T,height:T,fill:'transparent',cursor:'pointer'},g);
+   const z=el('rect',{x,y,width:T,height:T,fill:'transparent',cursor:'pointer'},g);zones[c]=z;
    z.onmouseenter=()=>{ring.setAttribute('stroke-width',4);if(!cand&&cellules[c]&&cellules[c].length==1&&cellules[c][0].t=='poser'){fantome(g,c,pos)}};
    z.onmouseleave=()=>{ring.setAttribute('stroke-width',2);g.querySelectorAll('.fant').forEach(n=>n.remove())};
    z.onclick=()=>{if(cand)filtrer(c);else{const l=cellules[c];if(l.length==1)jouer(l[0].i);else{menu={c,l};panneau()}}}}}
@@ -393,6 +401,7 @@ function dessiner(pan=true){
   const f=fondFig[c];const ferme=o<0?fm!=0:(fm>>o&1);
   const couleur=o<0?'var(--neu)':COL[o];
   const grp=el('g',{'pointer-events':'all'},g);
+  if(zones[c]){grp.style.cursor='pointer';grp.onclick=()=>zones[c].onclick&&zones[c].onclick();grp.addEventListener('mouseenter',()=>zones[c].onmouseenter&&zones[c].onmouseenter());grp.addEventListener('mouseleave',()=>zones[c].onmouseleave&&zones[c].onmouseleave())}
   const tip=el('title',{},grp);tip.textContent=(o<0?'Point neutre':'Point de '+nomJ(o))+(ferme?' (fermé':' (ouvert')+(f?' — figure '+((FIG[f.nom]||{}).t||f.nom):'')+')'+(sh?' — protégé':'');
   if(f&&liens[f.id]){grp.onmouseenter=()=>liens[f.id].setAttribute('stroke-width',9);grp.onmouseleave=()=>liens[f.id].setAttribute('stroke-width',5)}
   if(sh)el('circle',{cx,cy,r:18,fill:'none',stroke:couleur,'stroke-width':2,'stroke-dasharray':'3 3'},grp);
@@ -414,6 +423,8 @@ function panneau(){
   <div class="stats"><span>${figs} figure(s)</span><span>${S.ouverts[j]} point(s) ouvert(s)</span><span>niveau +${S.niveaux[j]}</span></div><div class="chips">${chips}</div></div>`}).join('');
  $('joueurs').querySelectorAll('.chip').forEach(c=>brancherFigure(c,c.dataset.n));
  const A=$('actions');A.innerHTML='';
+ const ZA=$('zoneAnnuler');ZA.innerHTML='';
+ if(S.annulable&&!S.fini){const b=document.createElement('button');b.textContent='↶ Annuler mon dernier coup';b.title='Revient avant votre dernière action (et les réponses du bot qui ont suivi)';b.onclick=annuler;ZA.appendChild(b)}
  $('fin').style.display=S.fini?'flex':'none';
  if(S.fini){
   const gag=S.gagnant;
@@ -459,6 +470,7 @@ function panneauCand(){const A=$('actions');A.innerHTML='';
   b.onmouseenter=()=>{survol=a;dessiner(false)};b.onclick=()=>jouer(a.i);A.appendChild(b)})}
 function filtrer(c){const l=cand.filter(a=>a.cases.includes(c));if(l.length){cand=l;survol=l.length==1?l[0]:null}panneauCand();dessiner(false)}
 document.addEventListener('keydown',e=>{if(e.key=='Escape'&&cand){cand=null;survol=null;dessiner()}});
+async function annuler(){if(occupe)return;const r=await api('/api/annuler',{salle:SES.salle,jeton:SES.jeton});if(r.erreur){alert(r.erreur);return}S=r;cand=null;survol=null;menu=null;dessiner()}
 async function revanche(){const r=await api('/api/revanche',{salle:SES.salle,jeton:SES.jeton});if(r.erreur)alert(r.erreur);else{S=r;pret_modif=false;dessiner()}}
 
 /* ============ Salle d'attente ============ */
@@ -474,7 +486,7 @@ function dessinerLobby(){
   return `<div class="siege pj${j}"><b>Joueur ${j+1}${j==moi?' (vous)':''} — ${pr?H(S.pseudos[j]):'<i>en attente d\'un joueur…</i>'}</b><span class="etat ${rd?'ok':''}">${!pr?'':(rd?'✓ prêt':'choisit son deck…')} ${pr&&j!=moi&&S.co&&S.co[j]?'<span style="color:var(--ok)">● connecté</span>':''}</span></div>`}).join('');
  h+=`<div class="etat" style="margin:6px 0">Plateau ${S.taille}×${S.taille} · ${S.pf?'le premier point du premier joueur est fermé d\'office':'sans règle du premier point fermé'}</div>`;
  if(moi!==null&&(!S.prets[moi]||pret_modif)){
-  h+=`<b>Votre deck</b> <small class="note">(5 figures — survolez pour voir la figure)</small><div class="deck" id="dLobby"></div>
+  h+=`<div class="ligne"><label>Figures dans votre deck <input type="number" id="nbFigL" value="${((S.decks_choisis&&S.decks_choisis[moi])||EQ).length}" min="1" max="17" style="width:64px"></label><small class="note">(5 par défaut)</small></div><b>Votre deck</b> <small class="note">— survolez ou touchez ⓘ pour voir la figure</small><div class="deck" id="dLobby"></div>
   <div class="ligne"><button id="bEqL">Deck équilibré</button><button id="bAlL">Au hasard</button><button class="p" id="bPret">Je suis prêt</button></div>`}
  else if(moi!==null){h+=`<div class="etat ok" style="margin:8px 0">✓ Vous êtes prêt${S.presents.every(p=>p)?' — en attente de l\'autre joueur.':' — en attente de votre ami.'}</div><button id="bModif">Changer de deck</button>`}
  h+=`<div style="margin-top:10px"><small class="note">Les coups de la partie sont enregistrés pour entraîner le bot.</small> <button id="bQuitter" style="float:right">Quitter</button></div>`;
@@ -482,10 +494,10 @@ function dessinerLobby(){
  if($('bCopier'))$('bCopier').onclick=async()=>{try{await navigator.clipboard.writeText(lien);$('bCopier').textContent='Lien copié ✓'}catch(e){prompt('Copiez ce lien :',lien)}};
  if($('bQuitter'))$('bQuitter').onclick=()=>{stocker('perm_session',null);SES=null;S=null;dessiner()};
  if($('bModif'))$('bModif').onclick=()=>{pret_modif=true;dessinerLobby()};
- if($('dLobby')){PL=fabriquerPicker($('dLobby'));
+ if($('dLobby')){PL=fabriquerPicker($('dLobby'),()=>Math.min(17,Math.max(1,parseInt($('nbFigL').value)||5)));$('nbFigL').oninput=()=>PL.trim();
   PL.set((S.decks_choisis&&S.decks_choisis[moi])||EQ);
   $('bEqL').onclick=()=>PL.set(EQ);$('bAlL').onclick=()=>PL.set([...S0.noms].sort(()=>Math.random()-.5).slice(0,5));
-  $('bPret').onclick=async()=>{const d=PL.get();if(d.length!=5){alert('Choisissez exactement 5 figures.');return}
+  $('bPret').onclick=async()=>{const d=PL.get(),n=Math.min(17,Math.max(1,parseInt($('nbFigL').value)||5));if(d.length!=n){alert('Choisissez exactement '+n+' figure(s).');return}
    const r=await api('/api/pret',{salle:SES.salle,jeton:SES.jeton,deck:d.join(',')});if(r.erreur)alert(r.erreur);else{S=r;pret_modif=false;dessiner()}}}
 }
 /* ============ Légende ============ */

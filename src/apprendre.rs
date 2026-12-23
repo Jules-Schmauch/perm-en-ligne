@@ -16,6 +16,7 @@ pub fn echantillons(p: &Partie, bot: &mut Bot, seulement_humains: bool) -> Vec<E
     let mut regles = Regles::default();
     regles.tours_max = None;
     regles.premier_ferme = p.pf;
+    regles.auto_passer = p.ap;
     let mut j = nouveau_jeu(p.rows, p.cols, p.premier, &p.decks, regles);
     let mut res = vec![];
     for (joueur, humain, texte) in &p.coups {

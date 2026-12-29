@@ -9,7 +9,7 @@
 
 use crate::apprendre;
 use crate::bot::*;
-use crate::gabarits::{GABARITS, NOMS};
+use crate::gabarits::{gab, NOMS};
 use crate::jeu::*;
 use crate::partie::*;
 use std::collections::HashMap;
@@ -23,6 +23,7 @@ const INDEX: &str = include_str!("index.html");
 const DOSSIER: &str = "parties";
 const FICHIER_POIDS: &str = "poids.txt";
 const MAX_SALLES: usize = 300;
+const NB_COULEURS: u8 = 10;
 
 // ------------------------------------------------------------------ structures
 struct Etat {
@@ -58,6 +59,8 @@ struct Salle {
     dernier_premier: Option<u8>,
     pf: bool, // règle du premier point fermé
     nb_manches: u32,
+    niv: [i32; 2],  // niveau de départ (décans) de chaque siège
+    coul: [u8; 2],  // couleur choisie (indice de palette) de chaque siège
 }
 
 struct Contexte {
@@ -175,6 +178,8 @@ fn libelle(j: &Jeu, a: &Action) -> String {
         Action::Stop => "s'arrête".to_string(),
         Action::Utiliser => "utilise son bouclier".to_string(),
         Action::Garder => "garde son bouclier".to_string(),
+        Action::Disloquer => "disloque la figure".to_string(),
+        Action::Pointille => "garde la figure en pointillés".to_string(),
     }
 }
 
@@ -193,6 +198,7 @@ fn titre(j: &Jeu) -> String {
             Mode::Formation => format!("Placez vos points ({} à poser)", n),
             Mode::Extra | Mode::ExtraClose => format!("Posez {} point(s) supplémentaire(s)", n),
             Mode::Neutre => "Posez le point neutre".to_string(),
+            Mode::Restitue => format!("Replacez {} point(s) : ils gardent leur état (fermé / bouclier)", n),
         },
         Some(Frame::Tactique(_)) => "Phase tactique : formez une figure ou passez".to_string(),
         Some(Frame::Reserver { n, ligne, .. }) => format!("Réservez {} case(s){} — ou annulez une réservation adverse", n, if *ligne { " (réservations en ligne)" } else { "" }),
@@ -203,6 +209,7 @@ fn titre(j: &Jeu) -> String {
         Some(Frame::Sacrifier { n, .. }) => format!("Sacrifiez {} de vos points", n),
         Some(Frame::Bouclier { n, .. }) => format!("Posez {} bouclier(s)", n),
         Some(Frame::CiblerFig { .. }) => "Choisissez la figure à protéger".to_string(),
+        Some(Frame::Disloc { c, .. }) => format!("Le point {} est ouvert : disloquer la figure, ou la garder en pointillés ?", etiquette(j, *c)),
         Some(Frame::Reaction { .. }) => "Un effet vise un de vos points protégés : utiliser le bouclier ?".to_string(),
         _ => String::new(),
     }
@@ -225,7 +232,7 @@ fn ordre_figure(j: &Jeu, f: &Fig) -> Vec<Cell> {
     }
     let mut cr = f.creux.clone();
     cr.sort();
-    for g in GABARITS[f.nom as usize].iter() {
+    for g in gab(f.nom as usize, j.regles.v2).iter() {
         if g.pts.len() != cible.len() {
             continue;
         }
@@ -281,13 +288,13 @@ fn json_figures() -> String {
             "ligne" => (vec![(0, 0), (0, 1), (0, 2)], vec![], None, true),
             "neutre" => (vec![(0, 0)], vec![], None, false),
             "spirale" => {
-                let g = GABARITS[i].iter().find(|g| g.n == 6).or(GABARITS[i].first());
+                let g = gab(i, true).iter().find(|g| g.n == 6).or(gab(i, true).first());
                 match g {
                     Some(g) => (g.pts.to_vec(), g.creux.to_vec(), g.cible, true),
                     None => (vec![(0, 0)], vec![], None, true),
                 }
             }
-            _ => match GABARITS[i].first() {
+            _ => match gab(i, true).first() {
                 Some(g) => (g.pts.to_vec(), g.creux.to_vec(), g.cible, false),
                 None => (vec![(0, 0)], vec![], None, false),
             },
@@ -358,7 +365,7 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
                     None => "null".to_string(),
                 })
                 .collect();
-            out.push_str(&format!("\"phase\":\"attente\",\"decks_choisis\":[{}],\"taille\":{},\"pf\":{}}}", dk.join(","), s.taille, s.pf));
+            out.push_str(&format!("\"phase\":\"attente\",\"decks_choisis\":[{}],\"taille\":{},\"pf\":{},\"niv0\":[{},{}],\"coul\":[{},{}]}}", dk.join(","), s.taille, s.pf, s.niv[0], s.niv[1], s.coul[0], s.coul[1]));
             return out;
         }
         Some(e) => e,
@@ -383,18 +390,27 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
         .iter()
         .map(|f| {
             format!(
-                "{{\"id\":{},\"j\":{},\"nom\":\"{}\",\"cases\":{},\"ordre\":{},\"poly\":{},\"creux\":{}}}",
+                "{{\"id\":{},\"j\":{},\"nom\":\"{}\",\"cases\":{},\"ordre\":{},\"poly\":{},\"creux\":{},\"perm\":{},\"pointille\":{},\"retires\":{}}}",
                 f.id,
                 f.owner,
                 NOMS[f.nom as usize],
                 liste_cases(&f.cases),
                 liste_cases(&ordre_figure(j, f)),
                 est_poly(f.nom),
-                liste_cases(&f.creux)
+                liste_cases(&f.creux),
+                permanente(f.nom),
+                f.pointille,
+                f.retires
             )
         })
         .collect();
     out.push_str(&format!("\"figs\":[{}],", figs.join(",")));
+    let restes: Vec<String> = j.restes.iter().map(|(f, b)| format!("[{},{}]", f, b)).collect();
+    let disloc = match j.pile.last() {
+        Some(Frame::Disloc { c, .. }) => c.to_string(),
+        _ => "null".to_string(),
+    };
+    out.push_str(&format!("\"restes\":[{}],\"disloc\":{},\"v2\":{},\"niv0\":[{},{}],\"coul\":[{},{}],", restes.join(","), disloc, j.regles.v2, s.niv[0], s.niv[1], s.coul[0], s.coul[1]));
     out.push_str(&format!("\"dec\":[{}],", j.dec.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",")));
     out.push_str(&format!("\"niveaux\":[{}],", (0..j.n as u8).map(|p| j.niveau(p).to_string()).collect::<Vec<_>>().join(",")));
     out.push_str(&format!("\"ouverts\":[{}],", (0..j.n as u8).map(|p| j.nb_points_ouverts(p).to_string()).collect::<Vec<_>>().join(",")));
@@ -440,6 +456,8 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
                 Action::Cibler(c) => format!("{{\"i\":{},\"t\":\"cibler\",\"cell\":{}}}", i, c),
                 Action::Sacrifier(c) => format!("{{\"i\":{},\"t\":\"sacrifier\",\"cell\":{}}}", i, c),
                 Action::Bouclier(c) => format!("{{\"i\":{},\"t\":\"bouclier\",\"cell\":{}}}", i, c),
+                Action::Disloquer => format!("{{\"i\":{},\"t\":\"disloquer\"}}", i),
+                Action::Pointille => format!("{{\"i\":{},\"t\":\"pointille\"}}", i),
             });
         }
     }
@@ -593,7 +611,7 @@ fn lire_deck(txt: &str) -> Result<Vec<u8>, String> {
     u.sort();
     u.dedup();
     if u.len() != d.len() || d.is_empty() || d.len() > NOMS.len() {
-        return Err("un deck contient de 1 à 17 figures, toutes différentes".into());
+        return Err("un deck contient au moins une figure (toutes différentes), toutes différentes".into());
     }
     Ok(d)
 }
@@ -611,7 +629,8 @@ fn demarrer(s: &mut Salle) {
     let mut regles = Regles::default();
     regles.premier_ferme = s.pf;
     regles.auto_passer = true;
-    let jeu = nouveau_jeu(s.taille, s.taille, premier, &decks, regles);
+    let mut jeu = nouveau_jeu(s.taille, s.taille, premier, &decks, regles);
+    jeu.definir_niveaux(s.niv.to_vec());
     let initial = jeu.clone();
     let w = if s.appris { lire_poids(FICHIER_POIDS).unwrap_or_else(poids_defaut) } else { poids_defaut() };
     let budget = match s.prof {
@@ -624,7 +643,7 @@ fn demarrer(s: &mut Salle) {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let fichier = format!("{}/partie-{}-{}-{}.txt", DOSSIER, stamp, s.code, s.nb_manches);
     let mode_txt = |b: bool| if b { "bot" } else { "humain" };
-    ajouter(&fichier, &entete(s.taille, s.taille, premier, &decks, &[mode_txt(s.bot[0]), mode_txt(s.bot[1])], s.pf, true));
+    ajouter(&fichier, &entete(s.taille, s.taille, premier, &decks, &[mode_txt(s.bot[0]), mode_txt(s.bot[1])], s.pf, true, true, &s.niv));
     ajouter(&fichier, &format!("N {}\t{}\n", s.pseudos[0].replace('\t', " "), s.pseudos[1].replace('\t', " ")));
     s.etat = Some(Etat {
         jeu,
@@ -695,7 +714,17 @@ fn creer(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> 
         dernier_premier: None,
         pf: get("pf", "1") != "0",
         nb_manches: 0,
+        niv: [get("niv0", "0").parse().unwrap_or(0i32).clamp(0, 10), get("niv1", "0").parse().unwrap_or(0i32).clamp(0, 10)],
+        coul: [0, 1],
     };
+    {
+        let c0: u8 = get("coul0", "0").parse().unwrap_or(0) % NB_COULEURS;
+        let mut c1: u8 = get("coul1", "1").parse().unwrap_or(1) % NB_COULEURS;
+        if c1 == c0 {
+            c1 = (c0 + 1) % NB_COULEURS;
+        }
+        s.coul = [c0, c1];
+    }
     s.code = {
         let salles = verrou(&ctx.salles);
         if salles.len() >= MAX_SALLES {
@@ -784,6 +813,12 @@ fn pret(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> {
     }
     let i = moi[0] as usize;
     s.decks[i] = Some(lire_deck(f.get("deck").map(|x| x.as_str()).unwrap_or(""))?);
+    if let Some(c) = f.get("coul").and_then(|x| x.parse::<u8>().ok()) {
+        let c = c % NB_COULEURS;
+        if c != s.coul[1 - i] {
+            s.coul[i] = c;
+        }
+    }
     s.prets[i] = true;
     s.version += 1;
     s.activite = Instant::now();

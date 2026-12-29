@@ -148,7 +148,7 @@ fn tableaux(j: &Jeu, p: u8) -> Tab {
         if o == p as i8 {
             t.own[c] = 1.0;
         } else if o == NEUTRE {
-            t.own[c] = if j.ferme_par(c as Cell, p) { 1.0 } else { 0.5 };
+            t.own[c] = if j.regles.v2 || j.ferme_par(c as Cell, p) { 1.0 } else { 0.5 };
         } else if o != AUCUN {
             t.mort[c] = true;
         } else {

@@ -1,7 +1,7 @@
 //! Moteur du Jeu de la Perm (port fidèle de outils/perm3.py, règles du 9 décembre 2026).
 //! Plateau fini uniquement. Deux joueurs ou plus (les annulations de réservation supposent 2 joueurs).
 
-use crate::gabarits::GABARITS;
+use crate::gabarits::gab;
 use std::fmt::Write as _;
 
 pub type Cell = u16;
@@ -25,7 +25,14 @@ pub const DESTRUCTION2: u8 = 13;
 pub const LIGNE: u8 = 14;
 pub const SPIRALE: u8 = 15;
 pub const NEUTRE_FIG: u8 = 16;
-pub const NB_NOMS: usize = 17;
+pub const CHEVRON: u8 = 17;
+pub const ASCENSION: u8 = 18;
+pub const CROIX: u8 = 19;
+pub const NB_NOMS: usize = 20;
+
+pub fn permanente(nom: u8) -> bool {
+    nom == NIVEAU || nom == ASCENSION || nom == CROIX
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Regles {
@@ -43,13 +50,22 @@ pub struct Regles {
     pub premier_ferme: bool,
     /// La phase tactique se termine toute seule quand « passer » est la seule action possible.
     pub auto_passer: bool,
+    /// Règles du 28 décembre 2026 (figures retouchées, croissance du plateau, nouvelles figures, choix de dislocation…).
+    pub v2: bool,
+}
+
+impl Regles {
+    /// Règles d'avant le 28 décembre 2026 (relecture des anciennes parties, tests croisés avec Python).
+    pub fn anciennes() -> Regles {
+        Regles { plafond_dividende: 10, v2: false, premier_ferme: false, auto_passer: false, ..Regles::default() }
+    }
 }
 
 impl Default for Regles {
     fn default() -> Self {
         Regles {
             niveau_base: 0,
-            plafond_dividende: 10,
+            plafond_dividende: 0,
             niveau_bonus: 4,
             zigzag_saute_echeance: true,
             spirale_min: 4,
@@ -60,6 +76,7 @@ impl Default for Regles {
             tours_max: None,
             premier_ferme: true,
             auto_passer: true,
+            v2: true,
         }
     }
 }
@@ -70,6 +87,7 @@ pub enum Mode {
     Extra,
     ExtraClose,
     Neutre,
+    Restitue,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -101,6 +119,7 @@ pub enum Frame {
     Terminer(u8),
     PoserA { p: u8, c: Cell },
     Rase { p: u8, restant: Vec<Cell> },
+    Disloc { p: u8, c: Cell, pl: u8 },
 }
 
 impl Frame {
@@ -111,7 +130,7 @@ impl Frame {
             Frame::OuvrirPropres { p, .. } | Frame::OuvrirAdv { p, .. } | Frame::OuvrirN { p, .. } => *p,
             Frame::Sacrifier { p, .. } | Frame::Bouclier { p, .. } | Frame::CiblerFig { p } => *p,
             Frame::Reaction { owner, .. } => *owner,
-            Frame::PoserA { p, .. } | Frame::Rase { p, .. } => *p,
+            Frame::PoserA { p, .. } | Frame::Rase { p, .. } | Frame::Disloc { p, .. } => *p,
         }
     }
     pub fn nom(&self) -> &'static str {
@@ -131,6 +150,7 @@ impl Frame {
             Frame::Terminer(_) => "terminer",
             Frame::PoserA { .. } => "poser_a",
             Frame::Rase { .. } => "rase",
+            Frame::Disloc { .. } => "disloc",
         }
     }
 }
@@ -150,6 +170,8 @@ pub enum Action {
     Stop,
     Utiliser,
     Garder,
+    Disloquer,
+    Pointille,
 }
 
 #[derive(Clone, Debug)]
@@ -159,6 +181,10 @@ pub struct Fig {
     pub nom: u8,
     pub cases: Vec<Cell>,
     pub creux: Vec<Cell>,
+    /// Figure dont un point a été ouvert sans la disloquer (trait en pointillés).
+    pub pointille: bool,
+    /// Points retirés de la figure (la croix n'est disloquée qu'au deuxième).
+    pub retires: i32,
 }
 
 #[derive(Clone)]
@@ -191,6 +217,9 @@ pub struct Jeu {
     pub joueur: u8,
     pub premier: u8,
     pub pf_fait: bool,
+    /// Sacrifice5 (v2) : états (fermé, bouclier) des points retirés, à restituer.
+    pub restes: Vec<(bool, bool)>,
+    pub deplace: bool,
 }
 
 impl Jeu {
@@ -226,10 +255,25 @@ impl Jeu {
             joueur: premier,
             premier,
             pf_fait: false,
+            restes: Vec::new(),
+            deplace: false,
         };
         j.debut_tour(premier);
         j.avancer();
         j
+    }
+
+    /// Niveaux de départ (handicap en décans), à appeler juste après `new`.
+    pub fn definir_niveaux(&mut self, v: Vec<i32>) {
+        if v.len() != self.n || v.iter().all(|&x| x == 0) {
+            return;
+        }
+        self.niveaux = v;
+        self.dec = vec![0; self.n];
+        self.tour_n = 0;
+        let p = self.premier;
+        self.debut_tour(p);
+        self.avancer();
     }
 
     #[inline]
@@ -321,6 +365,43 @@ impl Jeu {
             self.recalc_creux();
         }
     }
+    /// Retire une figure ; la croix ouvre alors tous les points qui la constituaient.
+    fn disloquer_fig(&mut self, id: u32) {
+        let f = match self.figs.iter().find(|f| f.id == id) {
+            Some(f) => f.clone(),
+            None => return,
+        };
+        self.figs.retain(|g| g.id != id);
+        self.recalc_creux();
+        if self.regles.v2 && f.nom == CROIX {
+            for &c in &f.cases {
+                self.fermes[c as usize] &= !(1u8 << f.owner);
+            }
+        }
+    }
+    /// Un point d'une figure est retiré (détruit, ou ouvert avec dislocation).
+    fn retirer_de_figures(&mut self, c: Cell, owner: Option<u8>) {
+        let ids: Vec<(u32, u8)> = self
+            .figs
+            .iter()
+            .filter(|f| f.cases.contains(&c) && owner.map_or(true, |o| f.owner == o))
+            .map(|f| (f.id, f.nom))
+            .collect();
+        for (id, nom) in ids {
+            if self.regles.v2 && nom == CROIX {
+                let mut fini = false;
+                if let Some(f) = self.figs.iter_mut().find(|f| f.id == id) {
+                    f.retires += 1;
+                    fini = f.retires >= 2;
+                }
+                if fini {
+                    self.disloquer_fig(id);
+                }
+            } else {
+                self.disloquer_fig(id);
+            }
+        }
+    }
     fn detruire_point(&mut self, c: Cell) {
         let i = c as usize;
         if self.pts[i] == AUCUN {
@@ -331,20 +412,52 @@ impl Jeu {
         self.boucliers[i] = false;
         self.interdits[i] = false;
         self.naissance[i] = 0;
-        self.disloquer(|f| f.cases.contains(&c));
+        self.retirer_de_figures(c, None);
     }
-    fn ouvrir_point(&mut self, c: Cell, pl: u8) {
-        if self.ferme_par(c, pl) {
-            self.fermes[c as usize] &= !(1u8 << pl);
+    /// Ouvre un point. `opener` est le joueur qui ouvre : en v2 il choisit si la figure est disloquée.
+    fn ouvrir_point(&mut self, opener: u8, c: Cell, pl: u8) {
+        if !self.ferme_par(c, pl) {
+            return;
+        }
+        self.fermes[c as usize] &= !(1u8 << pl);
+        if !self.regles.v2 {
             self.disloquer(|f| f.owner == pl && f.cases.contains(&c));
+            return;
+        }
+        if self.figs.iter().any(|f| f.owner == pl && f.cases.contains(&c)) {
+            self.pile.push(Frame::Disloc { p: opener, c, pl });
+        }
+    }
+    fn resoudre_disloc(&mut self, c: Cell, pl: u8, disloquer: bool) {
+        if disloquer {
+            self.retirer_de_figures(c, Some(pl));
+        } else {
+            for f in self.figs.iter_mut() {
+                if f.owner == pl && f.cases.contains(&c) {
+                    f.pointille = true;
+                }
+            }
         }
     }
     fn creer_figure(&mut self, p: u8, nom: u8, cases: &[Cell], creux: &[Cell]) {
+        if self.regles.v2 {
+            // des points d'une figure en pointillés resservent : cette ancienne figure disparaît
+            let ids: Vec<u32> = self
+                .figs
+                .iter()
+                .filter(|f| f.owner == p && f.pointille && f.cases.iter().any(|c| cases.contains(c)))
+                .map(|f| f.id)
+                .collect();
+            for id in ids {
+                self.figs.retain(|g| g.id != id);
+            }
+            self.recalc_creux();
+        }
         for &c in cases {
             self.fermes[c as usize] |= 1 << p;
             self.interdits[c as usize] = false;
         }
-        self.figs.push(Fig { id: self.nid, owner: p, nom, cases: cases.to_vec(), creux: creux.to_vec() });
+        self.figs.push(Fig { id: self.nid, owner: p, nom, cases: cases.to_vec(), creux: creux.to_vec(), pointille: false, retires: 0 });
         self.nid += 1;
         for &h in creux {
             self.creux[h as usize] += 1;
@@ -354,7 +467,7 @@ impl Jeu {
     // ---------------------------------------------------------------- victoire
     pub fn appartient(&self, p: u8, c: Cell) -> bool {
         let o = self.pts[c as usize];
-        o == p as i8 || (o == NEUTRE && self.ferme_par(c, p))
+        o == p as i8 || (o == NEUTRE && (self.regles.v2 || self.ferme_par(c, p)))
     }
     pub fn a_carre(&self, p: u8) -> bool {
         // fenêtre 4x4 dont les 12 cases du contour sont à p
@@ -388,6 +501,7 @@ impl Jeu {
         let ouverts = self.nb_points_ouverts(p);
         let niv = self.niveau(p);
         self.dec[p as usize] += 10 + niv + (2 * ouverts).min(self.regles.plafond_dividende);
+        let _ = ouverts;
         let n = self.dec[p as usize] / 10;
         self.pile = vec![Frame::Echeance(p), Frame::Tactique(p), Frame::Poser { p, n, mode: Mode::Formation }];
     }
@@ -412,7 +526,12 @@ impl Jeu {
         if nom == ZIGZAG && self.zigzag_utilise & (1 << p) != 0 {
             return false;
         }
-        if nom == NIVEAU && self.figs.iter().any(|f| f.owner == p && f.nom == NIVEAU) {
+        if (nom == NIVEAU || (self.regles.v2 && (nom == ASCENSION || nom == CROIX)))
+            && self.figs.iter().any(|f| f.owner == p && f.nom == nom)
+        {
+            return false;
+        }
+        if self.regles.v2 && nom == TROIS_POINTS && self.usages & (1 << nom) != 0 {
             return false;
         }
         true
@@ -440,7 +559,7 @@ impl Jeu {
                 return false;
             }
         }
-        if nom == SACRIFICE_OUV && cases.iter().any(|&c| self.interdits[c as usize]) {
+        if !self.regles.v2 && nom == SACRIFICE_OUV && cases.iter().any(|&c| self.interdits[c as usize]) {
             return false;
         }
         true
@@ -490,7 +609,7 @@ impl Jeu {
                 }
                 continue;
             }
-            for g in GABARITS[nom as usize].iter() {
+            for g in gab(nom as usize, self.regles.v2).iter() {
                 if nom == SPIRALE && g.n < self.regles.spirale_min {
                     continue;
                 }
@@ -561,7 +680,9 @@ impl Jeu {
     fn options(&self, f: &Frame) -> Vec<Action> {
         let m = self.nb_cases() as Cell;
         match f {
+            Frame::Poser { mode: Mode::Restitue, .. } if self.restes.is_empty() => vec![],
             Frame::Poser { p, .. } => (0..m).filter(|&c| self.peut_poser(*p, c, false)).map(Action::Poser).collect(),
+            Frame::Disloc { .. } => vec![Action::Disloquer, Action::Pointille],
             Frame::Tactique(p) => {
                 let mut v = self.formations(*p);
                 v.push(Action::Passer);
@@ -571,8 +692,8 @@ impl Jeu {
                 let mut v = Vec::new();
                 for c in 0..m {
                     let i = c as usize;
-                    if self.resa[i] & (1 << p) != 0 {
-                        continue;
+                    if self.resa[i] & (1 << p) != 0 && !(self.regles.v2 && *ligne && self.resa_ligne[i] & (1 << p) == 0) {
+                        continue; // v2 : une ligne peut rendre irréversible une réservation à soi
                     }
                     if self.resa[i] & !(1u8 << p) != 0 || (!*ligne && self.pts[i] != AUCUN) {
                         continue;
@@ -646,6 +767,90 @@ impl Jeu {
         }
     }
 
+    // ---------------------------------------------------------------- croissance du plateau (v2)
+    /// Existe-t-il une fenêtre 4x4 dont aucune case du contour n'est réservée par un adversaire de p ?
+    fn fenetre_possible(&self, p: u8) -> bool {
+        let autres = !(1u8 << p);
+        for r0 in 0..=(self.rows - 4).max(-1) {
+            for c0 in 0..=(self.cols - 4).max(-1) {
+                let mut ok = true;
+                'v: for i in 0..4 {
+                    for k in 0..4 {
+                        if (i == 0 || i == 3 || k == 0 || k == 3) && self.resa[self.cell(r0 + i, c0 + k) as usize] & autres != 0 {
+                            ok = false;
+                            break 'v;
+                        }
+                    }
+                }
+                if ok {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    /// Quand les réservations empêchent un joueur de former le moindre carré, on ajoute une ligne
+    /// en haut et en bas, une colonne à gauche et à droite, jusqu'à ce qu'un carré ait la place.
+    fn croissance(&mut self) {
+        let mut garde = 0;
+        while garde < 20 && self.rows < 80 && self.cols < 80 && !(0..self.n as u8).all(|p| self.fenetre_possible(p)) {
+            self.grandir();
+            garde += 1;
+        }
+    }
+    pub fn grandir(&mut self) {
+        let (r0, c0) = (self.rows, self.cols);
+        let (r1, c1) = (r0 + 2, c0 + 2);
+        let m1 = (r1 * c1) as usize;
+        let nv = |c: Cell| -> Cell {
+            let (r, k) = (c as i32 / c0, c as i32 % c0);
+            ((r + 1) * c1 + k + 1) as Cell
+        };
+        fn remap<T: Clone>(old: &[T], vide: T, r0: i32, c0: i32, c1: i32, m1: usize) -> Vec<T> {
+            let mut v = vec![vide; m1];
+            for r in 0..r0 {
+                for k in 0..c0 {
+                    v[((r + 1) * c1 + k + 1) as usize] = old[(r * c0 + k) as usize].clone();
+                }
+            }
+            v
+        }
+        self.pts = remap(&self.pts, AUCUN, r0, c0, c1, m1);
+        self.fermes = remap(&self.fermes, 0, r0, c0, c1, m1);
+        self.resa = remap(&self.resa, 0, r0, c0, c1, m1);
+        self.resa_ligne = remap(&self.resa_ligne, 0, r0, c0, c1, m1);
+        self.boucliers = remap(&self.boucliers, false, r0, c0, c1, m1);
+        self.interdits = remap(&self.interdits, false, r0, c0, c1, m1);
+        self.naissance = remap(&self.naissance, 0, r0, c0, c1, m1);
+        self.creux = vec![0; m1];
+        for f in self.figs.iter_mut() {
+            f.cases = f.cases.iter().map(|&c| nv(c)).collect();
+            f.creux = f.creux.iter().map(|&c| nv(c)).collect();
+        }
+        for f in self.pile.iter_mut() {
+            match f {
+                Frame::Detruire { fixe: Some(c), .. } => *c = nv(*c),
+                Frame::Reaction { effet, .. } => {
+                    *effet = match *effet {
+                        Effet::Detruire(c) => Effet::Detruire(nv(c)),
+                        Effet::Ouvrir(c, p) => Effet::Ouvrir(nv(c), p),
+                    }
+                }
+                Frame::PoserA { c, .. } => *c = nv(*c),
+                Frame::Disloc { c, .. } => *c = nv(*c),
+                Frame::Rase { restant, .. } => {
+                    for c in restant.iter_mut() {
+                        *c = nv(*c);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.rows = r1;
+        self.cols = c1;
+        self.recalc_creux();
+    }
+
     // ---------------------------------------------------------------- jouer
     pub fn jouer(&mut self, a: &Action) {
         self.appliquer_action(a);
@@ -657,6 +862,13 @@ impl Jeu {
     }
 
     fn appliquer_action(&mut self, a: &Action) {
+        self.appliquer_brut(a);
+        if self.regles.v2 && matches!(a, Action::Reserver(_)) {
+            self.croissance();
+        }
+    }
+
+    fn appliquer_brut(&mut self, a: &Action) {
         let top = self.pile.len() - 1;
         let f = self.pile[top].clone();
         match f {
@@ -667,9 +879,17 @@ impl Jeu {
                 let n2 = n - 1;
                 if n2 <= 0 {
                     self.pop();
+                    if mode == Mode::Restitue {
+                        self.restes.clear();
+                        self.deplace = false;
+                    }
                 } else if let Frame::Poser { n, .. } = &mut self.pile[top] {
                     *n = n2;
                 }
+            }
+            Frame::Disloc { c, pl, .. } => {
+                self.pop();
+                self.resoudre_disloc(c, pl, matches!(a, Action::Disloquer));
             }
             Frame::Tactique(p) => match a {
                 Action::Passer => self.pop(),
@@ -718,7 +938,6 @@ impl Jeu {
                     self.fin_ouvrir_propres(p, cnt);
                 }
                 Action::Ouvrir(c, pl) => {
-                    self.ouvrir_point(*c, *pl);
                     let cnt2 = cnt + 1;
                     if cnt2 >= mx {
                         self.pop();
@@ -726,6 +945,7 @@ impl Jeu {
                     } else if let Frame::OuvrirPropres { cnt, .. } = &mut self.pile[top] {
                         *cnt = cnt2;
                     }
+                    self.ouvrir_point(p, *c, *pl);
                 }
                 _ => {}
             },
@@ -748,12 +968,18 @@ impl Jeu {
                     *n = n2;
                 }
                 if let Action::Ouvrir(c, pl) = a {
-                    self.interdits[*c as usize] = true;
+                    if !self.regles.v2 {
+                        self.interdits[*c as usize] = true;
+                    }
                     self.demander(p, Effet::Ouvrir(*c, *pl), Apres::Rien);
                 }
             }
-            Frame::Sacrifier { n, .. } => {
+            Frame::Sacrifier { n, p } => {
                 if let Action::Sacrifier(c) = a {
+                    if self.deplace {
+                        let i = *c as usize;
+                        self.restes.push((self.ferme_par(*c, p), self.boucliers[i]));
+                    }
                     self.detruire_point(*c);
                 }
                 let n2 = n - 1;
@@ -810,7 +1036,21 @@ impl Jeu {
             return;
         }
         self.pts[i] = p as i8;
+        if self.regles.v2 && self.croix_adverse(p) {
+            // la croix de l'adversaire rend neutres les points que l'on place
+            self.pts[i] = NEUTRE;
+            self.naissance[i] = self.tour_n;
+        }
         match mode {
+            Mode::Restitue => {
+                if !self.restes.is_empty() {
+                    let (ferme, bouclier) = self.restes.remove(0);
+                    if ferme {
+                        self.fermes[i] |= 1 << p;
+                    }
+                    self.boucliers[i] = bouclier;
+                }
+            }
             Mode::Formation => {
                 self.dec[p as usize] -= 10;
                 if self.regles.premier_ferme && !self.pf_fait && p == self.premier {
@@ -821,6 +1061,10 @@ impl Jeu {
             Mode::ExtraClose => self.fermes[i] |= 1 << p,
             _ => {}
         }
+    }
+
+    pub fn croix_adverse(&self, p: u8) -> bool {
+        self.figs.iter().any(|f| f.nom == CROIX && f.owner != p)
     }
 
     fn demander(&mut self, source: u8, effet: Effet, apres: Apres) {
@@ -847,7 +1091,7 @@ impl Jeu {
                     self.pile.push(Frame::PoserA { p: source, c });
                 }
             }
-            Effet::Ouvrir(c, pl) => self.ouvrir_point(c, pl),
+            Effet::Ouvrir(c, pl) => self.ouvrir_point(source, c, pl),
         }
     }
 
@@ -875,7 +1119,7 @@ impl Jeu {
             return;
         }
         self.creer_figure(p, nom, &cases, &creux);
-        if nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 {
+        if nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 || (self.regles.v2 && nom == TROIS_POINTS) {
             self.usages |= 1 << nom;
         }
         let nb = self.nb_figures(p);
@@ -887,20 +1131,39 @@ impl Jeu {
                 self.pile.push(Frame::Poser { p, n: nb, mode: Mode::Extra });
             }
             RESA_FIG => {
-                let k = nb - if self.regles.resa_compte_elle_meme { 0 } else { 1 };
+                let k = if self.regles.v2 { nb + 3 } else { nb - if self.regles.resa_compte_elle_meme { 0 } else { 1 } };
                 self.pile.push(Frame::Reserver { p, n: k, ligne: false });
             }
             OUVERTURE => self.pile.push(Frame::OuvrirPropres { p, mx: 3, cnt: 0 }),
             REMPLACEMENT => self.pile.push(Frame::Detruire { p, n: 1, fixe: None, apres: Apres::Remplacer }),
             SACRIFICE5 => {
-                self.pile.push(Frame::Poser { p, n: 5, mode: Mode::Extra });
+                let mode = if self.regles.v2 { Mode::Restitue } else { Mode::Extra };
+                if self.regles.v2 {
+                    self.deplace = true;
+                    self.restes.clear();
+                }
+                self.pile.push(Frame::Poser { p, n: 5, mode });
                 self.pile.push(Frame::Sacrifier { p, n: 5 });
+            }
+            BORD if self.regles.v2 => {
+                // v2 : ouvre les points fermés des adversaires situés sur un bord (jamais les siens)
+                for c in 0..self.nb_cases() as Cell {
+                    if !self.sur_bord(c) || self.ferme_par(c, p) {
+                        continue;
+                    }
+                    let o = self.pts[c as usize];
+                    for a in 0..self.n as u8 {
+                        if a != p && self.ferme_par(c, a) && (o == a as i8 || o == NEUTRE) {
+                            self.demander(p, Effet::Ouvrir(c, a), Apres::Rien);
+                        }
+                    }
+                }
             }
             BORD => {
                 for c in 0..self.nb_cases() as Cell {
                     let o = self.pts[c as usize];
                     if self.ferme_par(c, p) && (o == p as i8 || o == NEUTRE) && self.sur_bord(c) {
-                        self.ouvrir_point(c, p);
+                        self.ouvrir_point(p, c, p);
                     }
                 }
             }
@@ -910,16 +1173,26 @@ impl Jeu {
                 self.pile.push(Frame::OuvrirN { p, n: 3 });
                 self.pile.push(Frame::Sacrifier { p, n: 2 });
             }
+            SPIRALE if self.regles.v2 => {
+                let k = cases.len() as i32;
+                self.dec[p as usize] += 5 * k;
+                self.pile.push(Frame::Reserver { p, n: k, ligne: false });
+                self.pile.push(Frame::Bouclier { p, n: 3 * k });
+            }
             SPIRALE => {
                 self.dec[p as usize] += 3 * cases.len() as i32;
                 self.pile.push(Frame::Bouclier { p, n: 3 * cases.len() as i32 });
             }
             BOUCLIER => self.pile.push(Frame::CiblerFig { p }),
             RASE => {
-                let restant: Vec<Cell> = (0..self.nb_cases() as Cell).filter(|&c| self.fermes[c as usize] != 0).collect();
+                let v2 = self.regles.v2;
+                let restant: Vec<Cell> = (0..self.nb_cases() as Cell)
+                    .filter(|&c| self.fermes[c as usize] != 0 && !(v2 && self.pts[c as usize] == p as i8))
+                    .collect();
                 self.pile.push(Frame::Rase { p, restant });
             }
-            TROIS_POINTS => self.pile.push(Frame::Poser { p, n: 3, mode: Mode::ExtraClose }),
+            TROIS_POINTS => self.pile.push(Frame::Poser { p, n: if self.regles.v2 { 4 } else { 3 }, mode: Mode::ExtraClose }),
+            CHEVRON => self.pile.push(Frame::Poser { p, n: 3, mode: Mode::ExtraClose }),
             DESTRUCTION2 => self.pile.push(Frame::Detruire { p, n: 2, fixe: None, apres: Apres::Rien }),
             _ => {}
         }
@@ -954,6 +1227,10 @@ impl Jeu {
                     self.pop();
                     if self.peut_poser(p, c, true) {
                         self.pts[c as usize] = p as i8;
+                        if self.regles.v2 && self.croix_adverse(p) {
+                            self.pts[c as usize] = NEUTRE;
+                            self.naissance[c as usize] = self.tour_n;
+                        }
                     }
                     continue;
                 }
@@ -966,7 +1243,7 @@ impl Jeu {
                     if let Frame::Rase { restant, .. } = &mut self.pile[top] {
                         restant.remove(0);
                     }
-                    if self.pts[c as usize] != AUCUN && self.fermes[c as usize] != 0 {
+                    if self.pts[c as usize] != AUCUN && self.fermes[c as usize] != 0 && !(self.regles.v2 && self.pts[c as usize] == p as i8) {
                         self.demander(p, Effet::Detruire(c), Apres::Rien);
                     }
                     continue;
@@ -977,8 +1254,11 @@ impl Jeu {
             let opts = self.options(&f);
             if opts.is_empty() {
                 self.pop();
-                if let Frame::Poser { n, .. } = f {
-                    if n > 0 {
+                if let Frame::Poser { n, mode, .. } = f {
+                    if mode == Mode::Restitue {
+                        self.restes.clear();
+                        self.deplace = false;
+                    } else if n > 0 {
                         self.plein = true;
                     }
                 }
@@ -996,6 +1276,9 @@ impl Jeu {
 
     fn echeance(&mut self, p: u8) {
         self.pop();
+        if self.regles.v2 && !self.saute_echeance && self.figs.iter().any(|f| f.owner == p && f.nom == ASCENSION) {
+            self.niveaux[p as usize] += 1;
+        }
         if !self.saute_echeance && self.a_carre(p) {
             self.gagnant = Some(p);
             self.pile.clear();
@@ -1044,6 +1327,8 @@ impl Jeu {
             Action::Stop => "stop".into(),
             Action::Utiliser => "utiliser".into(),
             Action::Garder => "garder".into(),
+            Action::Disloquer => "disloquer".into(),
+            Action::Pointille => "pointille".into(),
         }
     }
 
@@ -1175,5 +1460,262 @@ mod tests {
         j.avancer();
         assert!(!j.pile.iter().any(|f| matches!(f, Frame::Bouclier { .. })), "la pile des boucliers aurait dû se vider");
         assert!(!j.boucliers[o as usize], "aucun bouclier forcé sur l'adversaire");
+    }
+
+    fn nouveau(d0: Vec<u8>, d1: Vec<u8>, taille: i32) -> Jeu {
+        let mut r = Regles::default();
+        r.premier_ferme = false;
+        Jeu::new(vec![d0, d1], taille, taille, r, 0)
+    }
+    fn vers_tactique(j: &mut Jeu) -> u8 {
+        let p = j.decideur().unwrap();
+        j.pile = vec![Frame::Tactique(p)];
+        p
+    }
+
+    #[test]
+    fn plateau_grandit_quand_une_reservation_bloque_tout_carre() {
+        let mut j = nouveau(vec![LIGNE, ANGLE, ZIGZAG, NIVEAU, RESA_FIG], vec![LIGNE, ANGLE, ZIGZAG, NIVEAU, RESA_FIG], 8);
+        // le joueur 1 réserve toutes les cases des lignes paires : aucune fenêtre 4x4 n'est libre pour le joueur 0
+        for r in (0..8).step_by(2) {
+            for c in 0..8 {
+                let i = j.cell(r, c) as usize;
+                j.resa[i] |= 2;
+            }
+        }
+        assert!(!j.fenetre_possible(0));
+        j.pile = vec![Frame::Tactique(1), Frame::Reserver { p: 1, n: 1, ligne: false }];
+        let libre = (0..j.nb_cases() as Cell).find(|&c| j.resa[c as usize] == 0 && j.pts[c as usize] == AUCUN).unwrap();
+        let avant = j.cell(2, 3);
+        j.jouer(&Action::Reserver(libre));
+        assert_eq!(j.rows, 14);
+        assert_eq!(j.cols, 14);
+        assert!(j.fenetre_possible(0));
+        assert_eq!(j.resa[j.cell(2 + 3, 3 + 3) as usize] & 2, 2, "les réservations suivent leur case");
+        let _ = avant;
+        assert_eq!(j.pts.len(), 196);
+    }
+
+    #[test]
+    fn la_ligne_rend_irreversible_sa_propre_reservation() {
+        let mut j = nouveau(vec![LIGNE, ANGLE, ZIGZAG, NIVEAU, RESA_FIG], vec![LIGNE, ANGLE, ZIGZAG, NIVEAU, RESA_FIG], 12);
+        let p = j.decideur().unwrap();
+        let c = j.cell(3, 3);
+        j.resa[c as usize] |= 1 << p;
+        j.pile = vec![Frame::Tactique(p), Frame::Reserver { p, n: 2, ligne: true }];
+        assert!(j.actions_legales().contains(&Action::Reserver(c)));
+        j.jouer(&Action::Reserver(c));
+        assert_ne!(j.resa_ligne[c as usize] & (1 << p), 0);
+        // une fois irréversible, elle n'est plus proposée
+        assert!(!j.actions_legales().contains(&Action::Reserver(c)));
+    }
+
+    #[test]
+    fn le_neutre_compte_pour_tous() {
+        let mut j = nouveau(vec![LIGNE, ANGLE, ZIGZAG, NIVEAU, RESA_FIG], vec![LIGNE, ANGLE, ZIGZAG, NIVEAU, RESA_FIG], 12);
+        for (r, c) in [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 3), (2, 0), (2, 3), (3, 0), (3, 1), (3, 2), (3, 3)] {
+            let i = j.cell(r, c) as usize;
+            j.pts[i] = if (r + c) % 2 == 0 { 0 } else { NEUTRE };
+        }
+        assert!(j.a_carre(0));
+        for p in j.pts.iter_mut() {
+            if *p == 0 {
+                *p = NEUTRE;
+            }
+        }
+        assert!(j.a_carre(0) && j.a_carre(1), "un carré de neutres compte pour tous");
+    }
+
+    #[test]
+    fn croix_ascension_et_neutralisation() {
+        let d = vec![CROIX, ASCENSION, ANGLE, LIGNE, ZIGZAG];
+        let mut j = nouveau(d.clone(), d.clone(), 12);
+        let p = vars(&mut j);
+        // le joueur p possède une croix : les points posés par l'adversaire deviennent neutres
+        j.creer_figure(p, CROIX, &[j.cell(5, 6), j.cell(6, 5), j.cell(6, 6), j.cell(6, 7), j.cell(7, 6)], &[]);
+        for c in [j.cell(5, 6), j.cell(6, 5), j.cell(6, 6), j.cell(6, 7), j.cell(7, 6)] {
+            j.pts[c as usize] = p as i8;
+        }
+        let q = 1 - p;
+        let c = j.cell(0, 0);
+        j.poser(q, c, Mode::Extra);
+        assert_eq!(j.pts[c as usize], NEUTRE);
+        j.poser(p, j.cell(1, 1), Mode::Extra);
+        assert_eq!(j.pts[j.cell(1, 1) as usize], p as i8);
+        // un premier point retiré ne disloque pas, le second oui, et les points restants s'ouvrent
+        j.detruire_point(j.cell(5, 6));
+        assert!(j.figs.iter().any(|f| f.nom == CROIX));
+        assert!(j.ferme_par(j.cell(7, 6), p));
+        j.detruire_point(j.cell(6, 5));
+        assert!(!j.figs.iter().any(|f| f.nom == CROIX));
+        assert!(!j.ferme_par(j.cell(7, 6), p), "tous les points restants doivent s'ouvrir");
+        assert!(!j.ferme_par(j.cell(6, 6), p));
+        // ascension : +1 niveau à chaque échéance
+        j.creer_figure(p, ASCENSION, &[j.cell(9, 0), j.cell(9, 1)], &[]);
+        let n0 = j.niveau(p);
+        j.pile = vec![Frame::Echeance(p)];
+        j.avancer();
+        assert_eq!(j.niveau(p), n0 + 1);
+    }
+    fn vars(j: &mut Jeu) -> u8 {
+        j.decideur().unwrap()
+    }
+
+    #[test]
+    fn ouverture_au_choix_dislocation_ou_pointilles() {
+        let d = vec![ANGLE, OUVERTURE, LIGNE, ZIGZAG, NIVEAU];
+        let mut j = nouveau(d.clone(), d.clone(), 12);
+        let p = vers_tactique(&mut j);
+        let cs = [j.cell(4, 4), j.cell(4, 5), j.cell(5, 4)];
+        for &c in &cs {
+            j.pts[c as usize] = p as i8;
+        }
+        j.creer_figure(p, ANGLE, &cs, &[]);
+        j.ouvrir_point(p, cs[0], p);
+        assert!(matches!(j.pile.last(), Some(Frame::Disloc { .. })));
+        j.jouer(&Action::Pointille);
+        assert_eq!(j.figs.len(), 1);
+        assert!(j.figs[0].pointille);
+        assert!(!j.ferme_par(cs[0], p));
+        j.ouvrir_point(p, cs[1], p);
+        j.jouer(&Action::Disloquer);
+        assert!(j.figs.is_empty());
+    }
+
+    #[test]
+    fn sacrifice5_deplace_les_points_tels_quels() {
+        let d = vec![SACRIFICE5, ANGLE, LIGNE, ZIGZAG, NIVEAU];
+        let mut j = nouveau(d.clone(), d.clone(), 12);
+        let p = vers_tactique(&mut j);
+        let cs: Vec<Cell> = (0..5).map(|k| j.cell(2, k)).collect();
+        for &c in &cs {
+            j.pts[c as usize] = p as i8;
+        }
+        j.fermes[cs[0] as usize] |= 1 << p;
+        j.boucliers[cs[1] as usize] = true;
+        j.deplace = true;
+        j.restes.clear();
+        j.pile = vec![Frame::Tactique(p), Frame::Poser { p, n: 5, mode: Mode::Restitue }, Frame::Sacrifier { p, n: 5 }];
+        for &c in &cs {
+            j.jouer(&Action::Sacrifier(c));
+        }
+        assert_eq!(j.restes.len(), 5);
+        let cibles: Vec<Cell> = (0..5).map(|k| j.cell(8, k)).collect();
+        for &c in &cibles {
+            j.jouer(&Action::Poser(c));
+        }
+        assert!(j.ferme_par(cibles[0], p));
+        assert!(j.boucliers[cibles[1] as usize]);
+        assert!(!j.ferme_par(cibles[2], p));
+        assert!(!j.deplace && j.restes.is_empty());
+    }
+
+    #[test]
+    fn rase_et_bord_epargnent_les_points_du_joueur() {
+        let d = vec![RASE, BORD, LIGNE, ZIGZAG, NIVEAU];
+        let mut j = nouveau(d.clone(), d.clone(), 12);
+        let p = vers_tactique(&mut j);
+        let q = 1 - p;
+        let (a, b, c) = (j.cell(5, 5), j.cell(6, 6), j.cell(0, 3));
+        j.pts[a as usize] = p as i8;
+        j.fermes[a as usize] |= 1 << p;
+        j.pts[b as usize] = q as i8;
+        j.fermes[b as usize] |= 1 << q;
+        j.pts[c as usize] = q as i8;
+        j.fermes[c as usize] |= 1 << q;
+        let (e, f) = (j.cell(0, 6), j.cell(11, 6));
+        j.pts[e as usize] = p as i8;
+        j.fermes[e as usize] |= 1 << p;
+        j.pts[f as usize] = q as i8;
+        j.fermes[f as usize] |= 1 << q;
+        let mut j2 = j.clone();
+        j.former(p, &Action::Former { nom: RASE, cases: vec![], cible: None, creux: vec![] });
+        j.avancer();
+        assert_eq!(j.pts[a as usize], p as i8, "le rasage épargne mes points");
+        assert_eq!(j.pts[b as usize], AUCUN);
+        assert_eq!(j.pts[c as usize], AUCUN);
+        j2.former(p, &Action::Former { nom: BORD, cases: vec![], cible: None, creux: vec![] });
+        j2.avancer();
+        assert!(j2.ferme_par(e, p), "le bord n'ouvre pas mes points");
+        assert!(!j2.ferme_par(c, q) && !j2.ferme_par(f, q), "le bord ouvre ceux de l'adversaire");
+        assert!(j2.ferme_par(b, q), "mais pas ceux qui ne sont pas sur le bord");
+    }
+
+    #[test]
+    fn dividende_supprime_et_niveaux_de_depart() {
+        let d = vec![ANGLE, LIGNE, ZIGZAG, NIVEAU, RESA_FIG];
+        let mut j = nouveau(d.clone(), d.clone(), 12);
+        j.definir_niveaux(vec![3, 0]);
+        assert_eq!(j.dec[0], 13);
+        let mut k = nouveau(d.clone(), d.clone(), 12);
+        let p = k.decideur().unwrap();
+        for c in 0..4 {
+            let i = k.cell(0, c) as usize;
+            k.pts[i] = p as i8;
+        }
+        k.debut_tour(p);
+        assert_eq!(k.dec[p as usize], 20, "10 de départ + 10 du tour, sans dividende pour les points ouverts");
+    }
+
+    #[test]
+    fn nouvelles_formes() {
+        let mut j = nouveau(vec![BOUCLIER, CHEVRON, TROIS_POINTS, LIGNE, ZIGZAG], vec![ANGLE; 1].into_iter().chain([LIGNE, ZIGZAG, NIVEAU, RESA_FIG]).collect(), 12);
+        let p = vers_tactique(&mut j);
+        let (a, b) = (j.cell(2, 2), j.cell(5, 5));
+        for &c in &[a, b] {
+            j.pts[c as usize] = p as i8;
+        }
+        let acts = j.formations(p);
+        assert!(acts.iter().any(|x| matches!(x, Action::Former { nom, cases, creux, .. } if *nom == BOUCLIER && cases.len() == 2 && creux.len() == 2)));
+        let ch = [j.cell(4, 3), j.cell(5, 4), j.cell(6, 3)];
+        for &c in &ch {
+            j.pts[c as usize] = p as i8;
+        }
+        let acts = j.formations(p);
+        assert!(acts.iter().any(|x| matches!(x, Action::Former { nom, cases, .. } if *nom == CHEVRON && cases.len() == 3)));
+    }
+
+    #[test]
+    fn parties_aleatoires_toutes_figures() {
+        let mut graine: u64 = 88172645463325252;
+        let mut suivant = move || {
+            graine ^= graine << 13;
+            graine ^= graine >> 7;
+            graine ^= graine << 17;
+            graine
+        };
+        let mut finies = 0;
+        for g in 0..120 {
+            let mut decks = vec![];
+            for _ in 0..2 {
+                let mut tous: Vec<u8> = (0..NB_NOMS as u8).collect();
+                for i in (1..tous.len()).rev() {
+                    let k = (suivant() % (i as u64 + 1)) as usize;
+                    tous.swap(i, k);
+                }
+                tous.truncate(if g % 3 == 0 { NB_NOMS } else { 5 + (g % 6) });
+                decks.push(tous);
+            }
+            let mut r = Regles::default();
+            r.tours_max = Some(40);
+            let mut j = Jeu::new(decks, 8 + (g % 3) as i32, 8 + (g % 4) as i32, r, (g % 2) as u8);
+            let mut pas = 0;
+            while !j.fini() && pas < 20000 {
+                let acts = j.actions_legales();
+                assert!(!acts.is_empty(), "aucune action légale alors que la partie continue : {:?}", j.pile.last());
+                let a = acts[(suivant() % acts.len() as u64) as usize].clone();
+                j.jouer(&a);
+                pas += 1;
+                assert_eq!(j.pts.len(), j.nb_cases());
+                assert_eq!(j.resa.len(), j.nb_cases());
+                for f in &j.figs {
+                    assert!(f.cases.iter().all(|&c| (c as usize) < j.nb_cases()));
+                }
+            }
+            if j.fini() {
+                finies += 1;
+            }
+        }
+        assert!(finies >= 100, "trop de parties inachevées : {}", finies);
     }
 }

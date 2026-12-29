@@ -45,7 +45,7 @@ fn verifier(chemin: &str) {
                 let cols: i32 = p[1].parse().unwrap();
                 let premier: u8 = p[2].parse().unwrap();
                 let decks: Vec<Vec<u8>> = p[3..].iter().map(|d| d.split(',').map(nom_vers_id).collect()).collect();
-                let mut rg = Regles::default();
+                let mut rg = Regles::anciennes();
                 rg.tours_max = Some(45);
                 rg.premier_ferme = false; // la référence Python n'a pas cette règle
                 rg.auto_passer = false;

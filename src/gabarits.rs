@@ -1,7 +1,8 @@
 // Fichier généré par outils/gen_gabarits.py : ne pas modifier à la main.
-pub const NOMS: [&str; 17] = ["angle", "zigzag", "resa_fig", "niveau", "ouverture", "remplacement", "sacrifice5", "bord", "destruction_o", "sacrifice_ouv", "bouclier", "rase", "trois_points", "destruction2", "ligne", "spirale", "neutre"];
+// NB : les 3 dernières figures (chevron, ascension, croix) et les gabarits v2 ont été ajoutés à la main.
+pub const NOMS: [&str; 20] = ["angle", "zigzag", "resa_fig", "niveau", "ouverture", "remplacement", "sacrifice5", "bord", "destruction_o", "sacrifice_ouv", "bouclier", "rase", "trois_points", "destruction2", "ligne", "spirale", "neutre", "chevron", "ascension", "croix"];
 pub struct Gab { pub n: i32, pub pts: &'static [(i32, i32)], pub creux: &'static [(i32, i32)], pub cible: Option<(i32, i32)> }
-pub static GABARITS: [&[Gab]; 17] = [
+pub static GABARITS: [&[Gab]; 20] = [
   &[
     Gab { n: 0, pts: &[(1, 0), (0, 0), (0, 1)], creux: &[], cible: None },
     Gab { n: 0, pts: &[(0, 0), (0, 1), (1, 1)], creux: &[], cible: None },
@@ -99,4 +100,31 @@ pub static GABARITS: [&[Gab]; 17] = [
   ],
   &[
   ],
+  &[
+    Gab { n: 0, pts: &[(1, -1), (0, 0), (1, 1)], creux: &[], cible: None },
+    Gab { n: 0, pts: &[(-1, -1), (0, 0), (1, -1)], creux: &[], cible: None },
+    Gab { n: 0, pts: &[(-1, 1), (0, 0), (-1, -1)], creux: &[], cible: None },
+    Gab { n: 0, pts: &[(1, 1), (0, 0), (-1, 1)], creux: &[], cible: None },
+  ],
+  &[
+    Gab { n: 0, pts: &[(1, 0), (0, 0)], creux: &[], cible: None },
+    Gab { n: 0, pts: &[(0, 0), (0, 1)], creux: &[], cible: None },
+  ],
+  &[
+    Gab { n: 0, pts: &[(1, 0), (1, 1), (1, 2), (0, 1), (2, 1)], creux: &[], cible: None },
+  ],
 ];
+
+/// Bouclier des règles v2 : 2 points en diagonale (0,0)-(3,3), fermeture creuse (1,1),(2,2).
+pub static GAB_BOUCLIER2: [Gab; 2] = [
+    Gab { n: 0, pts: &[(0, 0), (3, 3)], creux: &[(1, 1), (2, 2)], cible: None },
+    Gab { n: 0, pts: &[(0, 3), (3, 0)], creux: &[(1, 2), (2, 1)], cible: None },
+];
+
+pub fn gab(nom: usize, v2: bool) -> &'static [Gab] {
+    if v2 && nom == 10 {
+        &GAB_BOUCLIER2
+    } else {
+        GABARITS[nom]
+    }
+}

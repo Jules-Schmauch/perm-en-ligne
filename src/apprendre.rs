@@ -13,11 +13,10 @@ pub struct Echantillon {
 
 /// Extrait les décisions humaines d'une partie.
 pub fn echantillons(p: &Partie, bot: &mut Bot, seulement_humains: bool) -> Vec<Echantillon> {
-    let mut regles = Regles::default();
+    let mut regles = p.regles();
     regles.tours_max = None;
-    regles.premier_ferme = p.pf;
-    regles.auto_passer = p.ap;
     let mut j = nouveau_jeu(p.rows, p.cols, p.premier, &p.decks, regles);
+    j.definir_niveaux(p.niv.clone());
     let mut res = vec![];
     for (joueur, humain, texte) in &p.coups {
         if j.fini() {

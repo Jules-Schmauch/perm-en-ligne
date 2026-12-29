@@ -79,7 +79,7 @@ pub fn jouer(a: &mut Bot, b: &mut Bot, deck_i: usize, premier: u8, tours_max: i3
     let mut j = Jeu::new(vec![d.clone(), d.clone()], 12, 12, r, premier);
     let mut log = journal;
     if let Some(l) = log.as_deref_mut() {
-        l.push_str(&entete(12, 12, premier, &[d.clone(), d.clone()], &["bot", "bot"], true, true));
+        l.push_str(&entete(12, 12, premier, &[d.clone(), d.clone()], &["bot", "bot"], true, true, true, &[0, 0]));
     }
     while !j.fini() {
         let p = j.decideur().unwrap();

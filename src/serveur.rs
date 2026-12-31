@@ -24,13 +24,15 @@ const DOSSIER: &str = "parties";
 const FICHIER_POIDS: &str = "poids.txt";
 const MAX_SALLES: usize = 300;
 const NB_COULEURS: u8 = 10;
+/// Temps laissé entre deux actions du bot, pour qu'on puisse suivre ce qu'il fait.
+const PAUSE_BOT: Duration = Duration::from_millis(500);
 
 // ------------------------------------------------------------------ structures
 struct Etat {
     jeu: Jeu,
     bots: Vec<Bot>,
     journal: Vec<(u8, i32, String)>,
-    derniers: [Vec<Cell>; 2],
+    derniers: [Vec<(i32, i32)>; 2],     // coordonnées depuis l'origine : elles restent justes si le plateau change de taille
     dernier_tour: [i32; 2],
     fichier: String,
     fin_ecrite: bool,
@@ -60,6 +62,8 @@ struct Salle {
     pf: bool, // règle du premier point fermé
     nb_manches: u32,
     niv: [i32; 2],  // niveau de départ (décans) de chaque siège
+    pilote: bool,   // un fil fait déjà jouer le bot
+    partie: u64,    // change quand la partie est refaite, annulée ou abandonnée : le coup que prépare le bot ne vaut plus
     coul: [u8; 2],  // couleur choisie (indice de palette) de chaque siège
 }
 
@@ -158,7 +162,12 @@ fn pseudo_propre(s: &str, defaut: &str) -> String {
 
 fn etiquette(j: &Jeu, c: Cell) -> String {
     let (r, k) = j.rc(c);
-    format!("{}{}", (b'A' + k as u8) as char, r + 1)
+    let lettre = |x: i32| (b'A' + x as u8) as char;
+    if k < 26 {
+        format!("{}{}", lettre(k), r + 1)
+    } else {
+        format!("{}{}{}", lettre(k / 26 - 1), lettre(k % 26), r + 1) // AA, AB… comme dans un tableur
+    }
 }
 
 fn libelle(j: &Jeu, a: &Action) -> String {
@@ -174,7 +183,14 @@ fn libelle(j: &Jeu, a: &Action) -> String {
         Action::Ouvrir(c, p) => format!("ouvre {} (joueur {})", etiquette(j, *c), p + 1),
         Action::Sacrifier(c) => format!("sacrifie {}", etiquette(j, *c)),
         Action::Bouclier(c) => format!("pose un bouclier en {}", etiquette(j, *c)),
-        Action::Figure(id) => format!("protège la figure {}", id),
+        Action::Figure(id) => {
+            let verbe = if matches!(j.pile.last(), Some(Frame::CiblerOuvrir { .. })) { "ouvre" } else { "protège" };
+            match j.figs.iter().find(|f| f.id == *id) {
+                Some(f) => format!("{} la figure {} ({})", verbe, NOMS[f.nom as usize], f.cases.iter().map(|&c| etiquette(j, c)).collect::<Vec<_>>().join(" ")),
+                None => format!("{} une figure", verbe),
+            }
+        }
+        Action::Debloquer(_) => "débloque et réserve une case hors du plateau".to_string(),
         Action::Stop => "s'arrête".to_string(),
         Action::Utiliser => "utilise son bouclier".to_string(),
         Action::Garder => "garde son bouclier".to_string(),
@@ -185,7 +201,7 @@ fn libelle(j: &Jeu, a: &Action) -> String {
 
 fn cellules(a: &Action) -> Vec<Cell> {
     match a {
-        Action::Poser(c) | Action::Reserver(c) | Action::Annuler(c) | Action::Cibler(c) | Action::Sacrifier(c) | Action::Bouclier(c) => vec![*c],
+        Action::Poser(c) | Action::Reserver(c) | Action::Annuler(c) | Action::Cibler(c) | Action::Sacrifier(c) | Action::Bouclier(c) | Action::Debloquer(c) => vec![*c],
         Action::Ouvrir(c, _) => vec![*c],
         Action::Former { cases, .. } => cases.clone(),
         _ => vec![],
@@ -209,6 +225,9 @@ fn titre(j: &Jeu) -> String {
         Some(Frame::Sacrifier { n, .. }) => format!("Sacrifiez {} de vos points", n),
         Some(Frame::Bouclier { n, .. }) => format!("Posez {} bouclier(s)", n),
         Some(Frame::CiblerFig { .. }) => "Choisissez la figure à protéger".to_string(),
+        Some(Frame::CiblerOuvrir { .. }) => "Choisissez la figure dont tous les points seront ouverts".to_string(),
+        Some(Frame::Debloquer { n, .. }) => format!("Débloquez {} case(s) grisée(s) : elles vous seront réservées", n),
+        Some(Frame::Bident { .. }) => "Bident : mettez un bouclier sur un point, ou réservez une case".to_string(),
         Some(Frame::Disloc { c, .. }) => format!("Le point {} est ouvert : disloquer la figure, ou la garder en pointillés ?", etiquette(j, *c)),
         Some(Frame::Reaction { .. }) => "Un effet vise un de vos points protégés : utiliser le bouclier ?".to_string(),
         _ => String::new(),
@@ -227,12 +246,12 @@ fn est_poly(nom: u8) -> bool {
 fn ordre_figure(j: &Jeu, f: &Fig) -> Vec<Cell> {
     let mut cible = f.cases.clone();
     cible.sort();
-    if f.nom as usize == LIGNE as usize || cible.len() < 2 {
+    if f.nom == LIGNE || f.nom == DIAGONALE || cible.len() < 2 {
         return cible;
     }
     let mut cr = f.creux.clone();
     cr.sort();
-    for g in gab(f.nom as usize, j.regles.v2).iter() {
+    for g in gab(f.nom as usize, j.regles.version()).iter() {
         if g.pts.len() != cible.len() {
             continue;
         }
@@ -286,15 +305,16 @@ fn json_figures() -> String {
     for (i, nom) in NOMS.iter().enumerate() {
         let (pts, creux, cible, variable): (Vec<(i32, i32)>, Vec<(i32, i32)>, Option<(i32, i32)>, bool) = match *nom {
             "ligne" => (vec![(0, 0), (0, 1), (0, 2)], vec![], None, true),
+            "diagonale" => (vec![(0, 0), (1, 1), (2, 2)], vec![], None, true),
             "neutre" => (vec![(0, 0)], vec![], None, false),
             "spirale" => {
-                let g = gab(i, true).iter().find(|g| g.n == 6).or(gab(i, true).first());
+                let g = gab(i, 3).iter().find(|g| g.n == 6).or(gab(i, 3).first());
                 match g {
                     Some(g) => (g.pts.to_vec(), g.creux.to_vec(), g.cible, true),
                     None => (vec![(0, 0)], vec![], None, true),
                 }
             }
-            _ => match gab(i, true).first() {
+            _ => match gab(i, 3).first() {
                 Some(g) => (g.pts.to_vec(), g.creux.to_vec(), g.cible, false),
                 None => (vec![(0, 0)], vec![], None, false),
             },
@@ -385,6 +405,8 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
     out.push_str(&format!("\"resa\":[{}],", resa.join(",")));
     let creux: Vec<Cell> = (0..j.nb_cases() as Cell).filter(|&c| j.creux[c as usize] > 0).collect();
     out.push_str(&format!("\"creux\":{},", liste_cases(&creux)));
+    let absentes: Vec<Cell> = (0..j.nb_cases() as Cell).filter(|&c| !j.existe[c as usize]).collect();
+    out.push_str(&format!("\"absentes\":{},", liste_cases(&absentes)));
     let figs: Vec<String> = j
         .figs
         .iter()
@@ -456,6 +478,7 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
                 Action::Cibler(c) => format!("{{\"i\":{},\"t\":\"cibler\",\"cell\":{}}}", i, c),
                 Action::Sacrifier(c) => format!("{{\"i\":{},\"t\":\"sacrifier\",\"cell\":{}}}", i, c),
                 Action::Bouclier(c) => format!("{{\"i\":{},\"t\":\"bouclier\",\"cell\":{}}}", i, c),
+                Action::Debloquer(c) => format!("{{\"i\":{},\"t\":\"debloquer\",\"cell\":{}}}", i, c),
                 Action::Disloquer => format!("{{\"i\":{},\"t\":\"disloquer\"}}", i),
                 Action::Pointille => format!("{{\"i\":{},\"t\":\"pointille\"}}", i),
             });
@@ -471,7 +494,13 @@ fn json_salle(s: &Salle, moi: &[u8], ctx: &Contexte) -> String {
             None => 0,
         }
     };
-    out.push_str(&format!("\"derniers\":{},", liste_cases(&e.derniers[adverse])));
+    let derniers: Vec<Cell> = e.derniers[adverse]
+        .iter()
+        .map(|&(r, k)| (r + j.origine.0, k + j.origine.1))
+        .filter(|&(r, k)| j.existe_en(r, k))
+        .map(|(r, k)| j.cell(r, k))
+        .collect();
+    out.push_str(&format!("\"derniers\":{},", liste_cases(&derniers)));
     let jr: Vec<String> = e.journal.iter().rev().take(40).map(|(p, t, l)| format!("[{},{},\"{}\"]", p, t, esc(l))).collect();
     out.push_str(&format!("\"journal\":[{}]}}", jr.join(",")));
     out
@@ -509,6 +538,8 @@ fn appliquer_etat(e: &mut Etat, a: &Action, p: u8) {
         e.dernier_tour[pi] = tour;
     }
     for c in cellules(a) {
+        let (r, k) = e.jeu.rc(c);
+        let c = (r - e.jeu.origine.0, k - e.jeu.origine.1);
         if !e.derniers[pi].contains(&c) {
             e.derniers[pi].push(c);
         }
@@ -581,25 +612,59 @@ fn annuler_api(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, St
         }
     }
     s.version += 1;
+    s.partie += 1;
     s.activite = Instant::now();
-    Ok(json_salle(&s, &moi, ctx))
+    let rep = json_salle(&s, &moi, ctx);
+    drop(s);
+    lancer_pilote(&sa);
+    Ok(rep)
 }
 
-fn avancer_bots(s: &mut Salle) {
-    let bot = s.bot;
-    if let Some(e) = s.etat.as_mut() {
-        let mut garde = 0;
-        while !e.jeu.fini() && garde < 10000 {
-            garde += 1;
-            let p = e.jeu.decideur().unwrap();
-            if !bot[p as usize] {
-                break;
-            }
-            let a = e.bots[p as usize].choisir(&e.jeu);
-            appliquer(e, &a, false);
+/// Fait jouer le bot dans un fil à part, une action à la fois : la salle n'est verrouillée que le temps
+/// d'appliquer l'action, donc les navigateurs voient chaque étape.
+fn lancer_pilote(salle: &Arc<Mutex<Salle>>) {
+    {
+        let mut s = verrou(salle);
+        if s.pilote || !au_bot(&s) {
+            return;
         }
+        s.pilote = true;
     }
-    s.version += 1;
+    let salle = salle.clone();
+    std::thread::spawn(move || {
+        let mut prochaine = Instant::now() + PAUSE_BOT;
+        loop {
+            // copie de la position, puis réflexion sans bloquer la salle
+            let (jeu, mut bot, p, partie) = {
+                let mut s = verrou(&salle);
+                if !au_bot(&s) {
+                    s.pilote = false;
+                    return;
+                }
+                let e = s.etat.as_ref().unwrap();
+                let p = e.jeu.decideur().unwrap();
+                (e.jeu.clone(), e.bots[p as usize].clone(), p, s.partie)
+            };
+            let a = bot.choisir(&jeu);
+            std::thread::sleep(prochaine.saturating_duration_since(Instant::now()));
+            let mut s = verrou(&salle);
+            if s.partie != partie {
+                continue; // coup annulé, abandon… : on repart de la nouvelle position
+            }
+            if let Some(e) = s.etat.as_mut() {
+                e.bots[p as usize] = bot;
+                appliquer(e, &a, false);
+            }
+            s.version += 1;
+            s.activite = Instant::now();
+            prochaine = Instant::now() + PAUSE_BOT;
+        }
+    });
+}
+
+/// Est-ce au bot de décider ?
+fn au_bot(s: &Salle) -> bool {
+    s.etat.as_ref().and_then(|e| e.jeu.decideur()).map_or(false, |p| s.bot[p as usize])
 }
 
 fn lire_deck(txt: &str) -> Result<Vec<u8>, String> {
@@ -638,12 +703,12 @@ fn demarrer(s: &mut Salle) {
         2 => Some(4.0),
         _ => Some(15.0),
     };
-    let bots = vec![Bot::new(w.clone(), s.prof, 11).avec_budget(budget), Bot::new(w, s.prof, 22).avec_budget(budget)];
+    let bots = vec![Bot::new(w.clone(), s.prof, alea_u64()).avec_budget(budget), Bot::new(w, s.prof, alea_u64()).avec_budget(budget)];
     let _ = std::fs::create_dir_all(DOSSIER);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let fichier = format!("{}/partie-{}-{}-{}.txt", DOSSIER, stamp, s.code, s.nb_manches);
     let mode_txt = |b: bool| if b { "bot" } else { "humain" };
-    ajouter(&fichier, &entete(s.taille, s.taille, premier, &decks, &[mode_txt(s.bot[0]), mode_txt(s.bot[1])], s.pf, true, true, &s.niv));
+    ajouter(&fichier, &entete(s.taille, s.taille, premier, &decks, &[mode_txt(s.bot[0]), mode_txt(s.bot[1])], s.pf, true, 3, &s.niv));
     ajouter(&fichier, &format!("N {}\t{}\n", s.pseudos[0].replace('\t', " "), s.pseudos[1].replace('\t', " ")));
     s.etat = Some(Etat {
         jeu,
@@ -658,7 +723,8 @@ fn demarrer(s: &mut Salle) {
         initial,
         histo: vec![],
     });
-    avancer_bots(s);
+    s.partie += 1;
+    s.version += 1;
 }
 
 // ------------------------------------------------------------------ actions de l'API
@@ -715,6 +781,8 @@ fn creer(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> 
         pf: get("pf", "1") != "0",
         nb_manches: 0,
         niv: [get("niv0", "0").parse().unwrap_or(0i32).clamp(0, 10), get("niv1", "0").parse().unwrap_or(0i32).clamp(0, 10)],
+        pilote: false,
+        partie: 0,
         coul: [0, 1],
     };
     {
@@ -726,7 +794,9 @@ fn creer(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> 
         s.coul = [c0, c1];
     }
     s.code = {
-        let salles = verrou(&ctx.salles);
+        let mut salles = verrou(&ctx.salles);
+        // ménage AVANT de compter : sinon un serveur plein de salles abandonnées le resterait
+        salles.retain(|_, v| v.try_lock().map(|g| g.activite.elapsed() <= Duration::from_secs(12 * 3600)).unwrap_or(true));
         if salles.len() >= MAX_SALLES {
             return Err("Le serveur est plein pour l'instant, réessayez plus tard.".into());
         }
@@ -769,19 +839,14 @@ fn creer(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> 
     rep.pop(); // enlève '}' final
     rep.push_str(&format!(",\"jeton\":\"{}\"}}", jeton));
     let mut salles = verrou(&ctx.salles);
-    // ménage : salles abandonnées depuis plus de 12 h
-    let vieilles: Vec<String> = salles
-        .iter()
-        .filter(|(_, v)| v.try_lock().map(|g| g.activite.elapsed() > Duration::from_secs(12 * 3600)).unwrap_or(false))
-        .map(|(k, _)| k.clone())
-        .collect();
-    for k in vieilles {
-        salles.remove(&k);
-    }
     if salles.contains_key(&s.code) {
         return Err("Conflit de code de salle, réessayez.".into());
     }
-    salles.insert(s.code.clone(), Arc::new(Mutex::new(s)));
+    let code = s.code.clone();
+    let sa = Arc::new(Mutex::new(s));
+    salles.insert(code, sa.clone());
+    drop(salles);
+    lancer_pilote(&sa);
     Ok(rep)
 }
 
@@ -874,9 +939,12 @@ fn jouer_api(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, Stri
         let a = acts.get(i).ok_or("action invalide")?.clone();
         appliquer(e, &a, true);
     }
+    s.version += 1;
     s.activite = Instant::now();
-    avancer_bots(&mut s);
-    Ok(json_salle(&s, &moi, ctx))
+    let rep = json_salle(&s, &moi, ctx);
+    drop(s);
+    lancer_pilote(&sa);
+    Ok(rep)
 }
 
 fn abandonner(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, String> {
@@ -891,7 +959,7 @@ fn abandonner(ctx: &Contexte, f: &HashMap<String, String>) -> Result<String, Str
     if let Some(e) = s.etat.as_mut() {
         if !e.jeu.fini() {
             e.jeu.gagnant = Some(1 - me);
-            e.abandon = true;
+            e.abandon = true; // (le pilote du bot s'arrête de lui-même : la partie est finie)
             e.fin_ecrite = true;
             ajouter(&e.fichier, &format!("F abandon:{}\n", me));
         }
@@ -964,7 +1032,7 @@ pub fn importer(fichier: &str, dossier: &str) {
     };
     let _ = std::fs::create_dir_all(dossier);
     let (mut n, mut cur, mut buf) = (0, String::new(), String::new());
-    let mut ecrire = |cur: &str, buf: &str, n: &mut i32| {
+    let ecrire = |cur: &str, buf: &str, n: &mut i32| {
         if cur.is_empty() || buf.is_empty() {
             return;
         }

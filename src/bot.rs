@@ -4,6 +4,7 @@
 //! Les poids de départ reproduisent l'évaluation écrite à la main ; ils peuvent être
 //! réajustés pour imiter les parties d'un humain (voir apprendre.rs).
 
+use crate::gabarits::gab;
 use crate::jeu::*;
 
 pub const G: f64 = 3.0; // base exponentielle des contours (proxys de pose)
@@ -36,7 +37,19 @@ pub const F_CTR_ME: usize = F_DEC_ME + 16; // éloignement moyen du centre
 pub const F_CTR_ADV: usize = F_DEC_ME + 17;
 pub const F_NOM_ME: usize = F_DEC_ME + 18; // 14 figures par nom
 pub const F_NOM_ADV: usize = F_NOM_ME + N_FIG;
-pub const NF: usize = F_NOM_ADV + N_FIG;
+pub const NF_ANCIEN: usize = F_NOM_ADV + N_FIG; // taille des fichiers de poids d'avant le 31 décembre 2026
+pub const F_PLAN_ME: usize = NF_ANCIEN; // meilleur carré « sûr » : points + cases réservées (voir plan_fenetre)
+pub const F_PLAN_ADV: usize = NF_ANCIEN + 1;
+pub const F_GROS_ME: usize = NF_ANCIEN + 2; // grosses figures presque formées
+pub const F_GROS_ADV: usize = NF_ANCIEN + 3;
+pub const F_PERM_ME: usize = NF_ANCIEN + 4; // ascension, croix, bident
+pub const F_PERM_ADV: usize = F_PERM_ME + 3;
+pub const NF: usize = F_PERM_ADV + 3;
+
+const ECHELLE: f64 = 0.05; // valeur d'un contour = ECHELLE * G^points
+/// Ce que vaut, en « points de contour », une case vide que je me suis réservée.
+const RESA_SURE: f64 = 0.75; // réservation irrévocable
+const RESA_SIMPLE: f64 = 0.55; // réservation que l'adversaire peut annuler
 
 pub type Feat = [f64; NF];
 
@@ -56,6 +69,10 @@ pub fn nom_feature(k: usize) -> String {
     if k < F_NOM_ME {
         return autres[k - 2 * NK].to_string();
     }
+    if k >= NF_ANCIEN {
+        return ["meilleur carre sur moi", "meilleur carre sur adversaire", "grosses figures proches moi", "grosses figures proches adversaire",
+            "ascension moi", "croix moi", "bident moi", "ascension adversaire", "croix adversaire", "bident adversaire"][k - NF_ANCIEN].to_string();
+    }
     if k < F_NOM_ADV {
         return format!("{} moi", FIG[k - F_NOM_ME]);
     }
@@ -71,7 +88,8 @@ pub fn poids_defaut() -> Vec<f64> {
         w[F_ME + i] = s * base;
         w[F_ADV + i] = -s * MENACE * base;
     }
-    w[F_DEC_ME] = 0.6;
+    w[F_DEC_ME] = 6.0; // 10 décans = un point de plus : ce que rapporte une spirale doit compter
+    w[F_DEC_ADV] = -6.0;
     w[F_OUV_ME] = 1.2;
     w[F_OUV_ADV] = -0.6;
     w[F_FIG_ME] = 1.5;
@@ -88,6 +106,14 @@ pub fn poids_defaut() -> Vec<f64> {
         w[F_NOM_ME + nom as usize] = b;
         w[F_NOM_ADV + nom as usize] = -b;
     }
+    w[F_PLAN_ME] = 2.0 * s;
+    w[F_PLAN_ADV] = -2.0 * s * MENACE;
+    w[F_GROS_ME] = 0.4;
+    w[F_GROS_ADV] = -2.5;
+    for (i, b) in [3.0, 6.0, 4.0].iter().enumerate() {
+        w[F_PERM_ME + i] = *b;
+        w[F_PERM_ADV + i] = -*b;
+    }
     w
 }
 
@@ -95,6 +121,11 @@ pub fn lire_poids(chemin: &str) -> Option<Vec<f64>> {
     let t = std::fs::read_to_string(chemin).ok()?;
     let v: Vec<f64> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
     if v.len() == NF {
+        Some(v)
+    } else if v.len() == NF_ANCIEN {
+        // ancien fichier : on complète avec les nouvelles caractéristiques
+        let mut v = v;
+        v.extend_from_slice(&poids_defaut()[NF_ANCIEN..]);
         Some(v)
     } else {
         None
@@ -161,7 +192,7 @@ fn tableaux(j: &Jeu, p: u8) -> Tab {
                 }
             }
         }
-        if j.creux[c] > 0 {
+        if j.creux[c] > 0 || !j.existe[c] {
             t.mort[c] = true;
         }
     }
@@ -171,13 +202,16 @@ fn tableaux(j: &Jeu, p: u8) -> Tab {
 const CONTOUR: [(i32, i32); 12] =
     [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 3), (2, 0), (2, 3), (3, 0), (3, 1), (3, 2), (3, 3)];
 
-/// Pour chaque fenêtre 4x4 vivante : (r0, c0, nombre de points, facteur mou)
-fn fenetres(j: &Jeu, t: &Tab) -> Vec<(i32, i32, f64, f64)> {
+/// Pour chaque fenêtre 4x4 vivante : (r0, c0, nombre de points, facteur mou, plan).
+/// Le « plan » mesure une victoire lointaine mais sûre : les points, plus une part pour chaque case manquante
+/// déjà réservée (l'adversaire ne peut plus la bloquer), plus un bonus si TOUTES les cases manquantes le sont.
+fn fenetres(j: &Jeu, t: &Tab, p: u8) -> Vec<(i32, i32, f64, f64, f64)> {
     let mut v = Vec::with_capacity(100);
     for r0 in 0..=(j.rows - 4) {
         for c0 in 0..=(j.cols - 4) {
             let mut cnt = 0.0;
             let mut nm = 0;
+            let (mut plan, mut libres) = (0.0, 0);
             let mut vivante = true;
             for &(a, b) in CONTOUR.iter() {
                 let i = ((r0 + a) * j.cols + c0 + b) as usize;
@@ -187,13 +221,115 @@ fn fenetres(j: &Jeu, t: &Tab) -> Vec<(i32, i32, f64, f64)> {
                 }
                 cnt += t.own[i];
                 nm += t.mou[i] as i32;
+                if t.own[i] > 0.0 {
+                    plan += t.own[i] + if j.boucliers[i] { 0.12 } else { 0.0 };
+                } else if j.resa[i] & (1 << p) != 0 {
+                    plan += if j.resa_ligne[i] & (1 << p) != 0 { RESA_SURE } else { RESA_SIMPLE };
+                } else {
+                    libres += 1;
+                }
             }
             if vivante {
-                v.push((r0, c0, cnt, RESA_MOLLE.powi(nm)));
+                if libres == 0 {
+                    plan += 0.6;
+                }
+                v.push((r0, c0, cnt, RESA_MOLLE.powi(nm), plan));
             }
         }
     }
     v
+}
+
+/// Décans que le joueur touchera à son prochain tour (en plus de ce qu'il a).
+fn revenu(j: &Jeu, p: u8) -> i32 {
+    let o = j.nb_points_ouverts(p);
+    10 + j.niveau(p) + (2 * o).min(j.regles.plafond_dividende) + if j.ascension_active(p) { 2 * o } else { 0 }
+}
+
+// ---------------------------------------------------------------- grosses figures en préparation
+pub struct Menace {
+    pub danger: f64,
+    pub vides: Vec<Cell>,  // cases à occuper ou à réserver pour la bloquer
+    pub points: Vec<Cell>, // points déjà en place (à détruire)
+}
+
+/// Les grosses figures que le joueur q peut former bientôt (une menace au plus par figure).
+fn grosses_figures(j: &Jeu, q: u8) -> Vec<Menace> {
+    let mut res = vec![];
+    let deck = &j.decks[q as usize];
+    if ![RASE, SPIRALE, SACRIFICE5, CROIX].iter().any(|n| deck.contains(n) && j.disponible(q, *n)) {
+        return res;
+    }
+    let u = j.utilisables(q);
+    // pendant son propre tour, il a déjà touché ses décans
+    let k = ((j.dec[q as usize] + if j.joueur == q { 0 } else { revenu(j, q) }) / 10).max(1);
+    for nom in [RASE, SPIRALE, SACRIFICE5, CROIX] {
+        if !deck.contains(&nom) || !j.disponible(q, nom) {
+            continue;
+        }
+        let valeur = match nom {
+            RASE => {
+                // ce que le rasage coûterait : la différence entre mon meilleur contour avant et après
+                let mut v = 10.0;
+                for p in (0..j.n as u8).filter(|&p| p != q) {
+                    let mut t = tableaux(j, p);
+                    let max = |t: &Tab| fenetres(j, t, p).iter().map(|f| f.2).fold(0.0, f64::max);
+                    let avant = max(&t);
+                    for c in 0..j.nb_cases() {
+                        if j.fermes[c] != 0 && j.pts[c] != q as i8 && j.pts[c] != AUCUN && !j.boucliers[c] {
+                            t.own[c] = 0.0;
+                            v += 2.0;
+                        }
+                    }
+                    v += ECHELLE * (G.powf(avant) - G.powf(max(&t)));
+                }
+                v
+            }
+            CROIX => 10.0,
+            SACRIFICE5 => 5.0,
+            _ => 0.0,
+        };
+        let mut best: Option<Menace> = None;
+        for g in gab(nom as usize, j.regles.version()) {
+            if nom == SPIRALE && g.n < j.regles.spirale_min {
+                continue;
+            }
+            let val = if nom == SPIRALE { 8.0 * g.n as f64 } else { valeur };
+            if best.as_ref().map_or(false, |b| b.danger >= val) {
+                continue;
+            }
+            for r in 0..j.rows {
+                'place: for c in 0..j.cols {
+                    let mut manque = 0;
+                    for &(a, b) in g.pts {
+                        if !j.dans(r + a, c + b) {
+                            continue 'place;
+                        }
+                        let x = j.cell(r + a, c + b);
+                        if u[x as usize] {
+                            continue;
+                        }
+                        manque += 1;
+                        if manque > k + 1 || !j.peut_poser(q, x, false) {
+                            continue 'place;
+                        }
+                    }
+                    if manque as usize == g.pts.len() {
+                        continue; // rien n'est encore en place
+                    }
+                    let danger = val * if manque <= k { 1.0 - 0.05 * manque as f64 } else { 0.3 };
+                    if best.as_ref().map_or(true, |b| danger > b.danger) {
+                        let cs: Vec<Cell> = g.pts.iter().map(|&(a, b)| j.cell(r + a, c + b)).collect();
+                        let (points, vides) = cs.into_iter().partition(|&x| u[x as usize]);
+                        best = Some(Menace { danger, vides, points });
+                    }
+                }
+            }
+        }
+        res.extend(best);
+    }
+    res.sort_by(|a, b| b.danger.partial_cmp(&a.danger).unwrap());
+    res
 }
 
 // ---------------------------------------------------------------- caractéristiques
@@ -201,7 +337,8 @@ pub fn features(j: &Jeu, me: u8) -> Feat {
     let mut f = [0.0f64; NF];
     let n = j.n as u8;
     let t_me = tableaux(j, me);
-    for (_, _, cnt, mou) in fenetres(j, &t_me) {
+    for (_, _, cnt, mou, plan) in fenetres(j, &t_me, me) {
+        f[F_PLAN_ME] = f64::max(f[F_PLAN_ME], G.powf(plan) * mou);
         for i in 0..NK {
             if cnt >= (K_MIN + i) as f64 - 1e-9 {
                 f[F_ME + i] += mou;
@@ -214,7 +351,8 @@ pub fn features(j: &Jeu, me: u8) -> Feat {
         }
         let t = tableaux(j, q);
         let mut meilleur = -1.0f64;
-        for (_, _, cnt, mou) in fenetres(j, &t) {
+        for (_, _, cnt, mou, plan) in fenetres(j, &t, q) {
+            f[F_PLAN_ADV] = f64::max(f[F_PLAN_ADV], G.powf(plan) * mou);
             for i in 0..NK {
                 if cnt >= (K_MIN + i) as f64 - 1e-9 {
                     f[F_ADV + i] += mou;
@@ -226,11 +364,12 @@ pub fn features(j: &Jeu, me: u8) -> Feat {
         }
         if meilleur >= 0.0 {
             let manque = (12.0 - meilleur).ceil() as i32;
-            let reste = (j.dec[q as usize] + 10 + (2 * j.nb_points_ouverts(q)).min(10)) / 10 + 2;
+            let reste = (j.dec[q as usize] + revenu(j, q)) / 10 + 2;
             if manque <= reste {
                 f[F_IMM_ADV] = 1.0;
             }
         }
+        f[F_GROS_ADV] += grosses_figures(j, q).iter().map(|m| m.danger).sum::<f64>();
         f[F_DEC_ADV] += j.dec[q as usize] as f64 / 10.0;
         f[F_OUV_ADV] += j.nb_points_ouverts(q).min(5) as f64;
         f[F_FIG_ADV] += j.nb_figures(q) as f64;
@@ -238,14 +377,14 @@ pub fn features(j: &Jeu, me: u8) -> Feat {
     // ma victoire potentielle au prochain tour
     {
         let mut meilleur = -1.0f64;
-        for (_, _, cnt, _) in fenetres(j, &t_me) {
+        for (_, _, cnt, _, _) in fenetres(j, &t_me, me) {
             if cnt > meilleur {
                 meilleur = cnt;
             }
         }
         if meilleur >= 0.0 {
             let manque = (12.0 - meilleur).ceil() as i32;
-            let reste = (j.dec[me as usize] + 10 + (2 * j.nb_points_ouverts(me)).min(10)) / 10 + 2;
+            let reste = (j.dec[me as usize] + revenu(j, me)) / 10 + 2;
             if manque <= reste {
                 f[F_IMM_ME] = 1.0;
             }
@@ -279,10 +418,14 @@ pub fn features(j: &Jeu, me: u8) -> Feat {
             f[F_CTR_ADV] = d[1] / n[1];
         }
     }
+    f[F_GROS_ME] = grosses_figures(j, me).iter().map(|m| m.danger).sum::<f64>();
     f[F_DEC_ME] = j.dec[me as usize] as f64 / 10.0;
     f[F_OUV_ME] = j.nb_points_ouverts(me).min(5) as f64;
     f[F_FIG_ME] = j.nb_figures(me) as f64;
     for fig in &j.figs {
+        if let Some(i) = [ASCENSION, CROIX, BIDENT].iter().position(|&n| n == fig.nom) {
+            f[if fig.owner == me { F_PERM_ME } else { F_PERM_ADV } + i] += 1.0;
+        }
         if (fig.nom as usize) < N_FIG {
             if fig.owner == me {
                 f[F_NOM_ME + fig.nom as usize] += 1.0;
@@ -316,7 +459,7 @@ pub fn features(j: &Jeu, me: u8) -> Feat {
 /// Plus grand nombre de points déjà alignés sur un contour 4x4 encore libre pour p (0 à 12).
 pub fn meilleur_contour(j: &Jeu, p: u8) -> f64 {
     let t = tableaux(j, p);
-    fenetres(j, &t).iter().map(|f| f.2).fold(0.0, f64::max)
+    fenetres(j, &t, p).iter().map(|f| f.2).fold(0.0, f64::max)
 }
 
 pub fn produit(w: &[f64], f: &Feat) -> f64 {
@@ -344,13 +487,13 @@ struct Cartes {
     own: Vec<f64>,
 }
 
-fn cartes(j: &Jeu, me: u8) -> Cartes {
+fn cartes(j: &Jeu, me: u8, planifier: bool) -> Cartes {
     let m = j.nb_cases();
     let mut c = Cartes { mine: vec![0.0; m], adv: vec![0.0; m], own: vec![0.0; m] };
     let t = tableaux(j, me);
     c.own = t.own.clone();
-    for (r0, c0, cnt, mou) in fenetres(j, &t) {
-        let v = G.powf(cnt) * mou;
+    for (r0, c0, cnt, mou, plan) in fenetres(j, &t, me) {
+        let v = G.powf(if planifier { plan } else { cnt }) * mou; // on complète d'abord le carré déjà réservé
         for &(a, b) in CONTOUR.iter() {
             c.mine[((r0 + a) * j.cols + c0 + b) as usize] += v;
         }
@@ -360,7 +503,7 @@ fn cartes(j: &Jeu, me: u8) -> Cartes {
             continue;
         }
         let tq = tableaux(j, q);
-        for (r0, c0, cnt, mou) in fenetres(j, &tq) {
+        for (r0, c0, cnt, mou, _) in fenetres(j, &tq, q) {
             let v = G.powf(cnt) * mou;
             for &(a, b) in CONTOUR.iter() {
                 c.adv[((r0 + a) * j.cols + c0 + b) as usize] += v;
@@ -370,8 +513,8 @@ fn cartes(j: &Jeu, me: u8) -> Cartes {
     c
 }
 
-fn cases_triees(j: &Jeu, me: u8, permises: &[Cell]) -> Vec<Cell> {
-    let ca = cartes(j, me);
+fn cases_triees(j: &Jeu, me: u8, permises: &[Cell], planifier: bool) -> Vec<Cell> {
+    let ca = cartes(j, me, planifier);
     let mut v: Vec<(f64, Cell)> = permises
         .iter()
         .map(|&c| {
@@ -387,7 +530,9 @@ fn cases_triees(j: &Jeu, me: u8, permises: &[Cell]) -> Vec<Cell> {
 #[derive(Clone)]
 pub struct Bot {
     pub w: Vec<f64>,
+    #[allow(dead_code)]
     pub prof: u32,
+    pub plan: bool, // stratégie du 31 décembre 2026 (carrés entiers, blocage des grosses figures)
     pub k_poser: usize,
     pub max_formes: usize,
     pub marge: f64,
@@ -414,7 +559,17 @@ impl Bot {
         } else {
             None
         };
-        Bot { w, prof, k_poser, max_formes, marge: 0.05, sous_rech: false, k_sous: 6, rng: Alea::new(graine), sous, budget: None, echeance: None }
+        Bot { w, prof, plan: true, k_poser, max_formes, marge: 0.05, sous_rech: false, k_sous: 6, rng: Alea::new(graine), sous, budget: None, echeance: None }
+    }
+
+    /// Ancienne stratégie (pour comparer) : sans plan ni blocage des grosses figures.
+    pub fn ancien(mut self) -> Bot {
+        self.plan = false;
+        for x in self.w[NF_ANCIEN..].iter_mut() {
+            *x = 0.0;
+        }
+        self.sous = self.sous.take().map(|s| Box::new(s.ancien()));
+        self
     }
 
     fn depasse(&self) -> bool {
@@ -447,8 +602,124 @@ impl Bot {
         v.into_iter().map(|x| x.1).collect()
     }
 
+    /// Réservations : on vise un carré ENTIER (le même d'une réservation à l'autre), sauf s'il est plus
+    /// urgent de couper un carré ou une grosse figure de l'adversaire.
+    fn reserver_plan(&self, j: &Jeu, p: u8, ligne: bool, n: i32, opts: &[Action]) -> Vec<Action> {
+        let m = j.nb_cases();
+        let mut permis = vec![false; m];
+        for a in opts {
+            if let Action::Reserver(c) = a {
+                permis[*c as usize] = true;
+            }
+        }
+        let part = if ligne { RESA_SURE } else { RESA_SIMPLE };
+        // attaque : gain par réservation si l'on termine ce carré
+        let mut attaque = vec![0.0f64; m];
+        let t = tableaux(j, p);
+        for (r0, c0, _, mou, plan) in fenetres(j, &t, p) {
+            let manque: Vec<usize> = CONTOUR
+                .iter()
+                .map(|&(a, b)| ((r0 + a) * j.cols + c0 + b) as usize)
+                .filter(|&i| t.own[i] == 0.0 && permis[i] && j.resa[i] & (1 << p) == 0)
+                .collect();
+            if manque.is_empty() {
+                continue;
+            }
+            let k = manque.len().min(n.max(1) as usize);
+            let fin = plan + k as f64 * part + if k == manque.len() { 0.6 } else { 0.0 };
+            let gain = (G.powf(fin) - G.powf(plan)) * mou / k as f64;
+            for i in manque {
+                attaque[i] = attaque[i].max(gain);
+            }
+        }
+        // défense : ce que la case apporte à l'adversaire
+        let ca = cartes(j, p, true);
+        let coupe = if ligne { 1.0 } else { 1.0 - RESA_MOLLE };
+        let mut blocage = vec![0.0f64; m];
+        let mut plan_adv = vec![0.0f64; m];
+        for q in (0..j.n as u8).filter(|&q| q != p) {
+            for me in grosses_figures(j, q) {
+                for &c in &me.vides {
+                    blocage[c as usize] += me.danger / ECHELLE;
+                }
+            }
+            let tq = tableaux(j, q);
+            for (r0, c0, _, mou, plan) in fenetres(j, &tq, q) {
+                for &(a, b) in CONTOUR.iter() {
+                    let i = ((r0 + a) * j.cols + c0 + b) as usize;
+                    plan_adv[i] = plan_adv[i].max(G.powf(plan) * mou * (1.0 - G.powf(-RESA_SIMPLE)));
+                }
+            }
+        }
+        let mut v = vec![];
+        for a in opts {
+            let s = match a {
+                Action::Reserver(c) => {
+                    let i = *c as usize;
+                    if j.pts[i] != AUCUN {
+                        1e-6 * ca.mine[i] // sous un point : sans intérêt immédiat
+                    } else {
+                        ca.adv[i] * MENACE * coupe + attaque[i] + blocage[i]
+                    }
+                }
+                Action::Annuler(c) => plan_adv[*c as usize] * MENACE + 0.3 * ca.mine[*c as usize],
+                _ => continue,
+            };
+            v.push((s, a.clone()));
+        }
+        if v.is_empty() {
+            return vec![opts[0].clone()];
+        }
+        Bot::trier(v)
+    }
+
+    /// Cases à débloquer hors du plateau : on complète un carré à cheval sur le bord, que l'adversaire ne pourra pas occuper.
+    fn debloquer(&self, j: &Jeu, p: u8, n: i32, opts: &[Action]) -> Action {
+        let mut best = (f64::NEG_INFINITY, None);
+        for r0 in 0..=(j.rows - 4) {
+            'f: for c0 in 0..=(j.cols - 4) {
+                let (mut plan, mut neuves, mut premiere) = (0.0, 0, None);
+                for &(a, b) in CONTOUR.iter() {
+                    let i = ((r0 + a) * j.cols + c0 + b) as usize;
+                    if !j.existe[i] {
+                        neuves += 1;
+                        premiere = premiere.or(Some(i as Cell));
+                    } else if j.pts[i] == p as i8 || j.pts[i] == NEUTRE {
+                        plan += 1.0;
+                    } else if j.pts[i] != AUCUN || j.creux[i] > 0 || j.resa[i] & !(1u8 << p) != 0 {
+                        continue 'f;
+                    } else if j.resa[i] & (1 << p) != 0 {
+                        plan += RESA_SIMPLE;
+                    }
+                }
+                if neuves == 0 {
+                    continue;
+                }
+                let v = plan + RESA_SIMPLE * neuves.min(n) as f64 - 2.0 * (neuves - n).max(0) as f64;
+                if v > best.0 {
+                    best = (v, premiere);
+                }
+            }
+        }
+        best.1.map(Action::Debloquer).filter(|a| opts.contains(a)).unwrap_or_else(|| opts[0].clone())
+    }
+
+    /// Bident : les meilleures réservations et les meilleurs boucliers, départagés par l'évaluation.
+    fn bident(&mut self, j: &Jeu, p: u8, opts: &[Action]) -> Action {
+        let mut c: Vec<Action> = self.reserver_plan(j, p, false, 1, opts).into_iter().filter(|a| matches!(a, Action::Reserver(_))).take(2).collect();
+        c.extend(self.bouclier_liste(j, p, opts).into_iter().filter(|a| matches!(a, Action::Bouclier(x) if j.pts[*x as usize] == p as i8)).take(2));
+        if c.is_empty() {
+            return Action::Stop;
+        }
+        self.un_pas(j, p, &c)
+    }
+
     fn reserver_liste(&self, j: &Jeu, p: u8, ligne: bool, opts: &[Action]) -> Vec<Action> {
-        let ca = cartes(j, p);
+        if self.plan {
+            let n = if let Some(Frame::Reserver { n, .. }) = j.pile.last() { *n } else { 1 };
+            return self.reserver_plan(j, p, ligne, n, opts);
+        }
+        let ca = cartes(j, p, self.plan);
         let mut v = vec![];
         for a in opts {
             let s = match a {
@@ -474,17 +745,26 @@ impl Bot {
     }
 
     fn detruire_liste(&self, j: &Jeu, p: u8, opts: &[Action]) -> Vec<Action> {
-        let ca = cartes(j, p);
+        let ca = cartes(j, p, self.plan);
         let mut adv_val = vec![0.0; j.nb_cases()];
         for q in 0..j.n as u8 {
             if q == p {
                 continue;
             }
             let tq = tableaux(j, q);
-            for (r0, c0, cnt, mou) in fenetres(j, &tq) {
+            for (r0, c0, cnt, mou, _) in fenetres(j, &tq, q) {
                 let v = G.powf(cnt) * mou;
                 for &(a, b) in CONTOUR.iter() {
                     adv_val[((r0 + a) * j.cols + c0 + b) as usize] += v;
+                }
+            }
+        }
+        if self.plan {
+            for q in (0..j.n as u8).filter(|&q| q != p) {
+                for m in grosses_figures(j, q) {
+                    for &c in &m.points {
+                        adv_val[c as usize] += m.danger / ECHELLE;
+                    }
                 }
             }
         }
@@ -520,7 +800,7 @@ impl Bot {
     }
 
     fn bouclier_liste(&self, j: &Jeu, p: u8, opts: &[Action]) -> Vec<Action> {
-        let ca = cartes(j, p);
+        let ca = cartes(j, p, self.plan);
         let mut v = vec![];
         for a in opts {
             if let Action::Bouclier(c) = a {
@@ -567,7 +847,7 @@ impl Bot {
         match j.pile.last().unwrap() {
             Frame::Poser { .. } => {
                 let cs: Vec<Cell> = opts.iter().filter_map(|a| if let Action::Poser(c) = a { Some(*c) } else { None }).collect();
-                Action::Poser(cases_triees(j, agit, &cs)[0])
+                Action::Poser(cases_triees(j, agit, &cs, self.plan)[0])
             }
             Frame::Tactique(_) => Action::Passer,
             Frame::Reaction { .. } => {
@@ -580,6 +860,8 @@ impl Bot {
             Frame::Reserver { ligne, .. } => self.reserver(j, agit, *ligne, &opts),
             Frame::Detruire { .. } => self.detruire(j, agit, &opts),
             Frame::Bouclier { .. } => self.bouclier(j, agit, &opts),
+            Frame::Debloquer { n, .. } => self.debloquer(j, agit, *n, &opts),
+            Frame::Bident { .. } => self.bident(j, agit, &opts),
             _ => {
                 let mut o = opts;
                 if o.len() > 12 {
@@ -602,6 +884,13 @@ impl Bot {
 
     fn valeur_fin(&mut self, j: &mut Jeu, me: u8, sim: bool) -> f64 {
         self.finir_tour(j, me);
+        // une grosse figure laissée à portée de l'adversaire coûte cher, même si sa réponse simulée n'en tire pas tout de suite parti
+        let mut malus = 0.0;
+        if sim && self.plan && self.sous.is_some() && !j.fini() {
+            for q in (0..j.n as u8).filter(|&q| q != me) {
+                malus += self.w[F_GROS_ADV] * grosses_figures(j, q).iter().map(|m| m.danger).sum::<f64>();
+            }
+        }
         if sim && self.sous.is_some() && !self.depasse() && !j.fini() && j.joueur != me {
             let mut sous = self.sous.take().unwrap();
             sous.echeance = self.echeance;
@@ -613,7 +902,7 @@ impl Bot {
             }
             self.sous = Some(sous);
         }
-        evaluer(j, me, &self.w)
+        evaluer(j, me, &self.w) + malus
     }
 
     pub fn choisir(&mut self, j: &Jeu) -> Action {
@@ -652,6 +941,8 @@ impl Bot {
             Frame::Reserver { ligne, .. } => self.reserver(j, me, *ligne, &opts),
             Frame::Detruire { .. } => self.detruire(j, me, &opts),
             Frame::Bouclier { .. } => self.bouclier(j, me, &opts),
+            Frame::Debloquer { n, .. } => self.debloquer(j, me, *n, &opts),
+            Frame::Bident { .. } => self.bident(j, me, &opts),
             _ => {
                 let mut o = opts;
                 if o.len() > 25 {
@@ -683,7 +974,20 @@ impl Bot {
 
     pub fn candidats_pose(&self, j: &Jeu, me: u8, opts: &[Action]) -> Vec<Action> {
         let cs: Vec<Cell> = opts.iter().filter_map(|a| if let Action::Poser(c) = a { Some(*c) } else { None }).collect();
-        cases_triees(j, me, &cs).into_iter().take(self.k_poser).map(Action::Poser).collect()
+        let mut v: Vec<Cell> = cases_triees(j, me, &cs, self.plan).into_iter().take(self.k_poser).collect();
+        if self.plan {
+            // cases qui bloquent la plus grosse figure adverse, et celle qui avance la mienne
+            for q in 0..j.n as u8 {
+                if let Some(m) = grosses_figures(j, q).first() {
+                    for &c in m.vides.iter().take(if q == me { 1 } else { 2 }) {
+                        if !v.contains(&c) && cs.contains(&c) {
+                            v.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        v.into_iter().map(Action::Poser).collect()
     }
 
     fn choisir_pose(&mut self, j: &Jeu, me: u8, opts: &[Action]) -> Action {
@@ -723,7 +1027,18 @@ impl Bot {
         let v0 = self.valeur_fin(&mut base, me, true);
         let mut best = Action::Passer;
         let mut bv = v0 + self.marge;
-        let formes = self.candidats_tactique(opts);
+        let mut formes = self.candidats_tactique(opts);
+        if self.plan && self.sous.is_some() && formes.len() > 1 {
+            // tri rapide sans simuler l'adversaire : le temps de réflexion va aux figures les plus prometteuses
+            let mut v = vec![];
+            for a in formes {
+                let mut s = j.clone();
+                s.jouer(&a);
+                v.push((if self.depasse() { -1e12 } else { self.valeur_fin(&mut s, me, false) }, a));
+            }
+            formes = Bot::trier(v);
+            formes.truncate(16);
+        }
         for a in &formes {
             if self.depasse() {
                 break;
@@ -773,5 +1088,86 @@ impl Bot {
             return None;
         }
         Some(features(&s, me))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn partie(deck: Vec<u8>) -> Jeu {
+        let mut r = Regles::default();
+        r.premier_ferme = false;
+        Jeu::new(vec![deck.clone(), deck], 12, 12, r, 0)
+    }
+
+    #[test]
+    fn le_bot_reserve_un_carre_entier() {
+        for ligne in [true, false] {
+            let mut j = partie(vec![LIGNE, RESA_FIG, ANGLE, ZIGZAG, NIVEAU]);
+            for (r, c) in [(5, 5), (5, 6)] {
+                let i = j.cell(r, c) as usize;
+                j.pts[i] = 0;
+            }
+            j.pile = vec![Frame::Tactique(0), Frame::Reserver { p: 0, n: 10, ligne }];
+            let mut bot = Bot::new(poids_defaut(), 1, 3);
+            for _ in 0..10 {
+                let a = bot.choisir(&j);
+                assert!(matches!(a, Action::Reserver(_)));
+                j.jouer(&a);
+            }
+            let entier = (0..9).any(|r0| (0..9).any(|c0| CONTOUR.iter().all(|&(a, b)| {
+                let i = ((r0 + a) * 12 + c0 + b) as usize;
+                j.pts[i] == 0 || j.resa[i] == 1
+            })));
+            assert!(entier, "les 10 réservations et les 2 points doivent former un seul carré");
+        }
+    }
+
+    #[test]
+    fn le_bot_bloque_les_grosses_figures() {
+        // l'adversaire a presque sa figure : le bot (qui n'a qu'un point) doit poser sur une case qui manque
+        for (nom, places) in [(SPIRALE, vec![(1, 1), (1, 2), (2, 1)]), (RASE, vec![(0, 0), (0, 1), (1, 2), (2, 2), (3, 1)])] {
+            let mut j = partie(vec![nom, LIGNE, ANGLE, DESTRUCTION_O, DESTRUCTION2]);
+            for &(r, c) in &places {
+                let i = j.cell(r + 4, c + 4) as usize;
+                j.pts[i] = 1;
+            }
+            // de quoi perdre au rasage : des points fermés, dispersés (rien de plus urgent à faire)
+            for (r, c) in [(0, 9), (1, 11), (3, 10), (9, 0), (10, 10), (11, 3), (11, 8), (2, 0)] {
+                let i = j.cell(r, c) as usize;
+                j.pts[i] = 0;
+                j.fermes[i] = 1;
+            }
+            let avant = grosses_figures(&j, 1);
+            assert!(!avant.is_empty());
+            j.pile = vec![Frame::Echeance(0), Frame::Tactique(0), Frame::Poser { p: 0, n: 1, mode: Mode::Formation }];
+            let a = Bot::new(poids_defaut(), 2, 3).choisir(&j);
+            j.jouer(&a);
+            let apres: f64 = grosses_figures(&j, 1).iter().map(|m| m.danger).sum();
+            assert!(apres < avant[0].danger, "figure {} non bloquée par {}", nom, j.texte_action(&a));
+        }
+    }
+
+    #[test]
+    fn une_victoire_sure_vaut_mieux_qu_une_course_fragile() {
+        let w = poids_defaut();
+        let contour = |j: &Jeu| CONTOUR.iter().map(|&(a, b)| j.cell(4 + a, 4 + b) as usize).collect::<Vec<_>>();
+        // 7 points et 5 cases libres (un seul point adverse suffit à tout couper)…
+        let mut fragile = partie(vec![LIGNE, RESA_FIG, ANGLE, ZIGZAG, NIVEAU]);
+        for i in contour(&fragile).into_iter().take(7) {
+            fragile.pts[i] = 0;
+        }
+        // … contre 6 points et 6 cases réservées pour toujours
+        let mut sure = partie(vec![LIGNE, RESA_FIG, ANGLE, ZIGZAG, NIVEAU]);
+        for (k, i) in contour(&sure).into_iter().enumerate() {
+            if k < 6 {
+                sure.pts[i] = 0;
+            } else {
+                sure.resa[i] = 1;
+                sure.resa_ligne[i] = 1;
+            }
+        }
+        assert!(evaluer(&sure, 0, &w) > evaluer(&fragile, 0, &w));
     }
 }

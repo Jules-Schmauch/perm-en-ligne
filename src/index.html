@@ -125,11 +125,42 @@ header{border-bottom:3px double #b8892b}
  .legende{font-size:11px}
  #grille{grid-template-columns:1fr}
 }
+.grisee{fill:var(--muted);fill-opacity:.28;stroke:var(--muted);stroke-opacity:.35}
+#reseau{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;display:none;padding:8px 16px;border-radius:99px;background:var(--ink);color:var(--panel);font-size:14px;box-shadow:var(--shadow);max-width:92vw;text-align:center}
+#reseau.bas{background:#8a5a00;color:#fff}#reseau.bon{background:#2f855a;color:#fff}
+#zoneEnigme{border-bottom:1px solid var(--line);margin-bottom:10px;padding-bottom:10px;font-size:14px}
+.btnsE{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.btnsE button{font-size:13px;padding:5px 10px}
+.enigmes{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.enigmes button{text-align:left;display:flex;flex-direction:column;gap:2px;background:var(--bg)}.enigmes button small{color:var(--muted)}.enigmes button.ok b{color:var(--ok)}
+#dlgEnigmes h4{margin:14px 0 6px;font:700 16px Georgia,serif}#dlgEnigmes{max-height:90vh;overflow:auto}
+#tirage .ordre{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0}#tirage .ordre i{font-style:normal;font-weight:700;width:26px;height:26px;border-radius:50%;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;font-size:13px}
+#tirage .ordre i.fait{opacity:.3}#tirage .ordre i.ici{box-shadow:0 0 0 4px var(--line);border-width:4px}
+#qui{font-weight:700;font-size:18px;margin:6px 0}.mains{display:flex;gap:10px;flex-wrap:wrap}.mains .joueur{flex:1 1 260px}
+.cartes{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px;margin-top:10px}
+.cf{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;min-height:128px;padding:8px;background:var(--bg);font-size:13px}
+.cf .im{flex:1;display:flex;align-items:center;justify-content:center}.cf .im svg{max-width:100%;max-height:84px}
+.cf:not(:disabled):hover{transform:translateY(-3px);box-shadow:var(--shadow)}.cf:disabled{opacity:.75}.cf.pris{opacity:.45;border:2px solid currentColor;background:transparent}
+.cf .info{position:absolute;right:7px;top:5px;color:var(--muted)}
+/* ---- mode vintage : cahier de brouillon ---- */
+body.vintage{--bg:#e9dfc6;--panel:#fbf6e6;--ink:#2a2826;--muted:#6d675c;--line:#b9ae93;--board:#fbf6e6;--board2:#fbf6e6;--grid:transparent;--neu:#5b5852;--ok:#3c8f5a;--warn:#c8383d;--shadow:0 1px 5px rgba(60,40,10,.18);
+ color-scheme:light;font-family:"Segoe Print","Bradley Hand","Chalkboard SE","Comic Sans MS",cursive;font-size:14px;background:#d9c79f repeating-linear-gradient(92deg,rgba(120,80,30,.07) 0 3px,transparent 3px 11px)}
+body.vintage .pj0{color:#1d1b1a}body.vintage .pj1{color:#23408e}
+body.vintage header{border-bottom:2px solid #8d8fc9}
+body.vintage header h1,body.vintage #accueil.enlum h2{background:none;color:#23408e;-webkit-text-fill-color:#23408e;font-family:inherit;text-shadow:none}
+body.vintage .carte{border-radius:3px;border-color:#cbbf9f;background:var(--panel) repeating-linear-gradient(0deg,transparent 0 21px,rgba(141,143,201,.22) 21px 22px)}
+body.vintage button,body.vintage #fin a.bouton{border-radius:14px 9px 16px 8px/9px 15px 8px 14px;border:1.6px solid #6d675c;background:#fffdf4}
+body.vintage button.p{background:#23408e;color:#fff;border-color:#23408e}
+body.vintage #plateau{border:0;border-radius:2px;padding:0 0 0 30px;box-shadow:0 1px 0 #cdbf9a,0 3px 0 #f3ecd7,0 4px 0 #cdbf9a,0 10px 22px rgba(60,40,10,.35);background:#fbf6e6 radial-gradient(circle at 15px 22px,#c4b184 0 6.5px,transparent 7.5px) 0 0/30px 44px repeat-y}
+body.vintage #plateau .orn{display:none}
+body.vintage dialog,body.vintage select,body.vintage input{font-family:inherit}
+@media (max-width:720px){body.vintage #plateau{padding-left:0;background:#fbf6e6}}
 </style></head><body>
 <header>
  <h1>Le Jeu de la Perm</h1>
  <button id="bAideMemoire" title="Toutes les figures, avec leur forme et leur effet">📖 Aide-mémoire</button>
  <button id="bApprendre" style="display:none" title="Le bot ajuste son style d'après les parties enregistrées">Apprendre (<span id="nbParties">0</span>)</button>
+ <button id="bSon">🔊</button>
+ <button id="bVintage">✏️ Mode vintage</button>
  <button id="bRejoindre">Rejoindre une salle</button>
  <button id="bNouvelle" class="p">Nouvelle partie</button>
 </header>
@@ -138,24 +169,28 @@ header{border-bottom:3px double #b8892b}
   <h2><span class="lettrine">P</span>erm</h2>
   <div class="frise"></div>
   <div class="sous">Le Jeu de la Perm — fermez vos points, formez vos figures, bouclez le carré.</div>
-  <div class="gros"><button class="p" onclick="ouvrirNouvelle()">Nouvelle partie</button><button onclick="ouvrirRejoindre()">Rejoindre une salle</button><button onclick="ouvrirAide()">📖 Aide-mémoire</button></div>
+  <div class="gros"><button class="p" onclick="ouvrirNouvelle()">Nouvelle partie</button><button onclick="ouvrirRejoindre()">Rejoindre une salle</button><button onclick="ouvrirEnigmes()">🧩 Casse-têtes</button><button onclick="$('fichierPartie').click()">📂 Reprendre une partie</button><button onclick="ouvrirAide()">📖 Aide-mémoire</button></div>
   <div>Jouez contre le bot, à deux sur le même écran, ou contre un ami à distance en lui donnant le code de votre salle.</div>
   <div class="frise"></div>
   <small class="note cartouche">Les coups de vos parties sont enregistrés pour entraîner le bot.</small>
  </section>
+ <section id="tirage" class="carte grand" style="display:none;flex:1 1 100%"></section>
  <section id="lobby" class="carte grand" style="display:none;flex:1 1 100%"></section>
  <div id="zone">
-  <div id="plateau"><i class="orn o1"></i><i class="orn o2"></i><i class="orn o3"></i><i class="orn o4"></i><svg id="svg"></svg><div id="attente">Le bot réfléchit…</div>
+  <div id="plateau"><i class="orn o1"></i><i class="orn o2"></i><i class="orn o3"></i><i class="orn o4"></i><svg id="svg"></svg><div id="attente">Un instant…</div>
    <div id="fin"><div id="finTxt"></div><div class="btns" id="finBtns"></div></div></div>
   <div class="legende" id="legende"></div>
  </div>
  <aside id="lateral">
   <div class="carte" id="joueurs"></div>
-  <div class="carte" id="cartePilote"><div id="bandeau"></div><div id="aide"></div><div id="actions"></div><div id="zoneAnnuler" style="margin-top:8px"></div></div>
+  <div class="carte" id="cartePilote"><div id="zoneEnigme" style="display:none"></div><div id="bandeau"></div><div id="aide"></div><div id="actions"></div><div id="zoneAnnuler" style="margin-top:8px"></div></div>
   <div class="carte" id="carteJournal"><b>Journal</b><div id="journal"></div><div id="pied" style="margin-top:8px"></div></div>
  </aside>
 </main>
-<div id="bulle"></div>
+<div id="bulle"></div><div id="reseau" role="status"></div><input type="file" id="fichierPartie" accept=".txt,text/plain" style="display:none">
+<dialog id="dlgEnigmes"><form method="dialog"><div class="ligne"><h3 style="flex:1;margin:0">🧩 Casse-têtes</h3><button value="x" class="p">✕ Fermer</button></div>
+ <small class="note">Des positions où très peu de coups marchent. « Gagnez ce tour » : formez votre carré tout de suite. « Survivez » : empêchez l'adversaire de gagner à son prochain tour. Chaque solution a été vérifiée par le moteur du jeu.</small>
+ <div id="listeEnigmes"></div></form></dialog>
 
 <dialog id="dlgNouvelle"><form method="dialog">
  <h3>Nouvelle partie</h3>
@@ -165,7 +200,7 @@ header{border-bottom:3px double #b8892b}
   <label>Premier à jouer <select id="premier"><option value="alea">Au hasard</option><option value="0">Joueur 1</option><option value="1">Joueur 2</option></select></label>
   <label>Plateau <input type="number" id="taille" value="12" min="8" max="20" style="width:70px"></label></div>
  <div class="ligne"><label><input type="checkbox" id="pf" checked> Le premier point du premier joueur est fermé d'office</label></div>
- <div class="ligne" id="ligBot"><label>Niveau du bot <select id="prof"><option value="1">Rapide</option><option value="2" selected>Fort (jusqu'à ~4 s par coup)</option><option value="3">Très fort (jusqu'à ~15 s par coup)</option></select></label>
+ <div class="ligne" id="ligBot"><label>Niveau du bot <select id="prof"><option value="1">Rapide</option><option value="2" selected>Fort (jusqu'à ~4 s par action)</option><option value="3">Très fort (jusqu'à ~15 s par action)</option></select></label>
   <label>Style <select id="style"><option value="base">Standard</option><option value="appris" id="optAppris">Appris de mes parties</option></select></label></div>
  <div class="ligne"><label>Niveau de départ <span id="quiN0">(le mien)</span> <input type="number" id="niv0" value="0" min="0" max="10" style="width:60px"></label>
   <label>Niveau de départ <span id="quiN1">(adversaire)</span> <input type="number" id="niv1" value="0" min="0" max="10" style="width:60px"></label>
@@ -176,6 +211,8 @@ header{border-bottom:3px double #b8892b}
   <small class="note">(5 par défaut ; les bots gardent 5)</small></div>
  <b id="titreD0">Mon deck</b> <small id="cptD0"></small> <small>— survolez ou touchez ⓘ pour voir la figure</small><div class="deck" id="d0"></div>
  <div id="blocD1"><b id="titreD1">Deck de l'adversaire</b> <small id="cptD1"></small><div class="deck" id="d1"></div></div>
+ <div class="ligne"><button type="button" id="bEqui" title="Deux decks différents, de force égale d'après des milliers de parties du bot contre lui-même">⚖️ Decks équilibrés</button><label>niveau <select id="nivDeck"><option value="1">1 · Correct</option><option value="2" selected>2 · Bon</option><option value="3">3 · Optimisé</option></select></label>
+  <button value="ok" id="bMega" title="Chacun choisit ses figures une par une dans un tas commun, puis la partie commence">🎴 Méga tirage</button></div>
  <div class="ligne"><button type="button" id="bIdent">Decks identiques</button><button type="button" id="bTous" title="Toutes les figures du jeu pour les deux joueurs (le bot garde 5 figures)">Pas de deck</button><button type="button" id="bAlea">Decks au hasard</button><span style="flex:1"></span>
   <button value="x">Annuler</button><button value="ok" class="p" id="bGo">Jouer</button></div>
 </form></dialog>
@@ -201,47 +238,163 @@ header{border-bottom:3px double #b8892b}
 /* ============ Contenu de l'aide-mémoire ============ */
 const FIG={
  angle:{t:'Angle',b:['instantanée','une fois par tour'],cout:'3 points reliés en angle droit.',effet:'Placez deux points supplémentaires.',notes:[]},
- zigzag:{t:'Zigzag',b:['instantanée','une fois par partie'],cout:'4 points en zigzag.',effet:'Placez autant de points supplémentaires que vous avez de figures (celle-ci comprise). Votre tour s\'achève immédiatement : pas de phase d\'échéance.',notes:['Vous ne gagnez donc pas ce tour-là.']},
+ zigzag:{t:'Zigzag',b:['instantanée'],cout:'4 points en zigzag.',effet:'Placez autant de points supplémentaires que vous avez de figures (celle-ci comprise). Votre tour s\'achève immédiatement : pas de phase d\'échéance.',notes:['Vous ne gagnez donc pas ce tour-là.','Peut être refait à un autre tour, autant de fois que vous voulez dans la partie.']},
  resa_fig:{t:'Réservation',b:['instantanée'],cout:'2 points voisins (contact rapproché).',effet:'Réservez autant de cases que vous avez de figures (celle-ci comprise) plus 3.',notes:['Une case réservée ne peut plus recevoir de point adverse. On ne réserve pas une case occupée, ni une case déjà réservée par l\'adversaire : on peut en revanche utiliser la réservation pour annuler celle d\'un adversaire.','Si les réservations empêchent un joueur de former le moindre carré, le plateau grandit (voir le rappel des règles).']},
  niveau:{t:'Niveau',b:['permanente','une seule à la fois'],cout:'3 points en diagonale.',effet:'Tant qu\'un adversaire possède plus de figures que vous, votre niveau augmente de 4 (donc +4 décans par tour).',notes:['Si un de ses points est ouvert (avec dislocation) ou détruit, la figure est disloquée et cesse d\'exister.']},
  ouverture:{t:'Ouverture',b:['instantanée','une fois par tour'],cout:'2 points alignés, séparés par 2 cases vides (fermeture creuse).',effet:'Ouvrez jusqu\'à trois de vos points. Pour chaque adversaire, ouvrez autant de ses points.',notes:['À chaque point ouvert, celui qui ouvre choisit de disloquer ou non la figure à laquelle il appartenait.','Tant que la fermeture creuse existe, aucun point ne peut être placé dans les cases hachurées.']},
- remplacement:{t:'Remplacement',b:['instantanée'],cout:'4 points reliés en quadrilatère fermé (le dernier relié au premier).',effet:'Détruisez un point ciblé. S\'il a été détruit, placez un point supplémentaire à son ancien emplacement.',notes:['Les fermetures creuses peuvent se chevaucher.']},
+ remplacement:{t:'Remplacement',b:['instantanée'],cout:'4 points reliés en losange fermé.',effet:'Détruisez un point ciblé. S\'il a été détruit, placez un point supplémentaire à son ancien emplacement : il reçoit un bouclier, et sa case est réservée pour toujours.',notes:['La réservation est celle de la Ligne : l\'adversaire ne peut pas l\'annuler.','Un point rendu neutre par la Croix adverse ne reçoit pas de bouclier.']},
  sacrifice5:{t:'Sacrifice',b:['instantanée','une fois par tour'],cout:'5 points en L (4 alignés + 1).',effet:'Déplacez cinq de vos points : retirez-les, puis replacez-les où vous voulez. Ils reviennent tels quels (ouverts ou fermés, avec leur bouclier éventuel).',notes:['Les points sont replacés dans l\'ordre où vous les avez retirés. Retirer un point fermé disloque sa figure.']},
- bord:{t:'Bord',b:['instantanée'],cout:'4 points qui longent un bord du plateau, avec un trou.',effet:'Ouvrez tous les points fermés de vos adversaires situés sur un bord du plateau.',notes:['Cette figure n\'ouvre jamais vos propres points.','La figure doit être le long d\'un bord.']},
- destruction_o:{t:'Destruction ciblée',b:['instantanée'],cout:'3 points A, B, C qui contournent un point adverse O (case rouge) : A(-2;0) B(-1;0) C(0;1), O en (0;0).',effet:'Détruisez O.',notes:['O doit être un point adverse. Les figures ne se retournent pas en miroir : seules les rotations sont permises.']},
+ bord:{t:'Bord',b:['instantanée','une fois par tour'],cout:'4 points qui longent un bord du plateau, avec un trou.',effet:'Ouvrez tous vos points fermés situés sur un bord du plateau, sauf ceux de cette figure.',notes:['Les points de l\'adversaire ne sont pas touchés.','La figure doit être le long d\'un bord.']},
+ destruction_o:{t:'Destruction ciblée',b:['instantanée'],cout:'3 points A, B, C qui contournent un point adverse O (case rouge) : A(-2;0) B(-1;0) C(0;1), O en (0;0).',effet:'Détruisez O.',notes:['O doit être un point adverse.']},
  sacrifice_ouv:{t:'Sacrifice pour ouverture',b:['instantanée'],cout:'2 points en diagonale.',effet:'Sacrifiez deux de vos points, puis ouvrez trois points fermés (à qui vous voulez).',notes:['Les points ouverts peuvent resservir immédiatement pour refaire cette figure.']},
  bouclier:{t:'Bouclier',b:['instantanée'],cout:'2 points O et (3;3), en diagonale, avec une fermeture creuse sur les deux cases intermédiaires.',effet:'Mettez un bouclier sur tous les points d\'une figure ciblée.',notes:['Un bouclier (carré autour du point) peut être retiré à tout moment par le propriétaire du point pour annuler l\'effet adverse qui le visait.']},
- rase:{t:'Rasage',b:['instantanée'],cout:'6 points en anneau ouvert (forme de crochet).',effet:'Détruisez tous les points fermés du plateau, sauf les vôtres.',notes:['Les points neutres fermés sont détruits.']},
+ rase:{t:'Rasage',b:['instantanée'],cout:'5 points en crochet (anneau ouvert, une extrémité en moins).',effet:'Détruisez tous les points fermés du plateau, les vôtres compris. Seuls les points de cette figure sont sauvés.',notes:['Les points neutres fermés sont détruits aussi.','Un point qui porte un bouclier est épargné, et garde son bouclier.','Les réservations restent en place.']},
  trois_points:{t:'Trois points',b:['instantanée','une fois par tour'],cout:'3 points : O, A(-1;2), B(1;3), avec des fermetures creuses.',effet:'Placez quatre points, et fermez-les aussitôt.',notes:['Les fermetures creuses la rendent facile à bloquer.']},
- destruction2:{t:'Double destruction',b:['instantanée'],cout:'4 points reliés en losange fermé.',effet:'Détruisez deux points ciblés.',notes:[]},
+ destruction2:{t:'Double destruction',b:['instantanée'],cout:'4 points reliés en quadrilatère fermé (le dernier relié au premier), avec des fermetures creuses.',effet:'Détruisez deux points ciblés.',notes:['Les fermetures creuses peuvent se chevaucher.']},
  ligne:{t:'Ligne',b:['instantanée'],cout:'3 points alignés ou plus (horizontale ou verticale).',effet:'Réservez autant de cases que le double du nombre de points de la ligne. Une de ces réservations peut aussi rendre irréversible une de vos réservations réversibles.',notes:['Ces réservations ne sont pas annulables et peuvent être placées sous un point. Elles ne peuvent pas aller sur une case réservée par l\'adversaire.']},
  spirale:{t:'Spirale',b:['instantanée'],cout:'Une spirale de 4 à 8 points.',effet:'Pour chaque point de la spirale : 3 boucliers sur des points, 1 réservation ordinaire et +5 décans.',notes:[]},
- chevron:{t:'Chevron',b:['instantanée'],cout:'3 points en angle diagonal : A(1;-1), O, B(1;1).',effet:'Placez trois points supplémentaires et fermez-les aussitôt.',notes:['Se tourne de 90° en 90°.']},
- ascension:{t:'Ascension',b:['permanente','une seule à la fois'],cout:'2 points voisins (comme la Réservation).',effet:'À la phase d\'échéance, gagnez 1 niveau.',notes:['Le niveau gagné est définitif et s\'ajoute chaque tour tant que la figure existe (+1 décan de plus à chaque tour).','Pas de gain si votre échéance est sautée (zigzag).']},
+ chevron:{t:'Chevron',b:['instantanée'],cout:'3 points en angle diagonal : A(1;-1), O, B(1;1).',effet:'Placez trois points supplémentaires et fermez-les aussitôt.',notes:[]},
+ ascension:{t:'Ascension',b:['permanente','une seule à la fois'],cout:'2 points voisins (comme la Réservation).',effet:'À la phase de décantation, gagnez 2 décans de plus pour chaque point ouvert que vous possédez.',notes:['Les points neutres ne comptent pas.']},
+ diagonale:{t:'Diagonale',b:['instantanée'],cout:'3 points ou plus alignés en diagonale.',effet:'Débloquez trois fois plus de cases hors du plateau que la ligne compte de points : elles vous sont réservées pour toujours.',notes:['Des cases grisées apparaissent jusqu\'à 5 lignes et 5 colonnes autour du plateau : cliquez sur celles que vous voulez. Les autres disparaissent ensuite.','Les cases débloquées font partie du plateau : un carré peut les utiliser. L\'adversaire ne peut pas annuler ces réservations.']},
+ ouverture_fig:{t:'Ouverture ciblée',b:['instantanée','une fois par tour'],cout:'3 points : O, (0;2), (2;2), avec des fermetures creuses.',effet:'Ouvrez tous les points d\'une figure ciblée, à vous ou à l\'adversaire.',notes:['Cliquez directement sur la figure à ouvrir. Elle ne peut pas se cibler elle-même.','Un bouclier permet à son propriétaire de garder un point fermé.']},
+ bident:{t:'Bident',b:['permanente','une seule à la fois'],cout:'3 points : (-1;2), O, (1;2), avec des fermetures creuses.',effet:'À chaque fois que vous placez un point, mettez un bouclier sur un point ciblé ou réservez une case.',notes:['Les points simplement déplacés par le Sacrifice ne comptent pas.']},
  croix:{t:'Croix',b:['permanente','une seule à la fois'],cout:'5 points en croix (+).',effet:'Les points placés par l\'adversaire sont des points neutres. Cette figure n\'est disloquée qu\'à partir de deux points retirés. Quand elle est disloquée, ouvrez tous les points qui la constituaient.',notes:['Retirer un point = le détruire ou l\'ouvrir en choisissant de disloquer. Un point ouvert « en pointillés » (sans dislocation) ne compte pas.']},
- neutre:{t:'Point neutre',b:['instantanée','une fois par tour'],cout:'Un seul de vos points ouverts, que vous fermez.',effet:'Placez ensuite un point neutre, que chaque joueur peut fermer (de façon superposable).',notes:['Un point neutre ne peut pas servir le tour où il est créé.','Un point neutre compte dans le carré de victoire de tous les joueurs.']}
+ neutre:{t:'Point neutre',b:['instantanée','une fois par tour'],cout:'Un seul point que vous fermez : un de vos points ouverts, ou un point neutre.',effet:'Placez ensuite un point neutre, que chaque joueur peut fermer (de façon superposable).',notes:['Un point neutre peut servir dès le tour où il arrive.','Un point neutre compte dans le carré de victoire de tous les joueurs.']}
 };
 const RAPPEL=`<p><b>Un tour</b> : <b>Décantation</b> (vous gagnez 10 décans + votre niveau ; le niveau de départ peut être réglé à la création) → <b>Formation</b> (un point à poser par groupe de 10 décans, qui coûte 10 décans) → <b>Tactique</b> (fermer des points en les reliant pour former une figure) → <b>Échéance</b> (si vous avez un carré, vous gagnez).</p>
 <p><b>Victoire</b> : les 12 points du contour d'un carré de 4×4 vous appartiennent. Les points neutres comptent pour tous les joueurs.</p>
-<p><b>Points</b> : un point ouvert (rond vide) peut servir à former une figure ; un point fermé (plein) est rayé et ne peut plus servir. <b>Ouvrir un point</b> : celui qui l'ouvre choisit si la figure du point est disloquée ou non ; s'il choisit non, son trait reste en pointillés. Détruire un point le supprime et disloque sa figure.</p>
+<p><b>Points</b> : un point ouvert (rond vide) peut servir à former une figure ; un point fermé (plein) est rayé et ne peut plus servir. <b>Ouvrir un point</b> : celui qui l'ouvre choisit si la figure du point est disloquée ou non ; s'il choisit non, son trait reste en pointillés, et ses points rouverts peuvent servir à une nouvelle figure : ils appartiennent alors aux deux. La question n'est posée que si elle a un intérêt : quand un des decks contient une figure qui compte les figures ou en cible une entière (Zigzag, Réservation, Niveau, Bouclier, Ouverture ciblée), ou quand la figure ouverte est permanente. Sinon, la figure est disloquée. Détruire un point le supprime et disloque sa figure.</p>
 <p><b>Fermeture creuse</b> : un trait qui passe par des cases vides (hachurées) ; tant qu'elle existe, personne ne peut y placer de point. Elles peuvent se chevaucher.</p>
-<p><b>Plateau extensible</b> : si des réservations empêchent un joueur de former le moindre carré, le plateau gagne aussitôt une ligne en haut et en bas et une colonne à gauche et à droite, autant de fois qu'il le faut pour qu'un carré ait la place d'être formé.</p>
-<p><b>Figures</b> : on peut les tourner (0°, 90°, 180°, 270°) mais pas les retourner en miroir. Les figures permanentes (<i>Niveau</i>, <i>Ascension</i>, <i>Croix</i>) sont reliées par un trait épais en relief ; les autres par un trait fin.</p>
+<p><b>Plateau extensible</b> : si des réservations empêchent un joueur de former le moindre carré, le plateau gagne aussitôt une ligne en haut et en bas et une colonne à gauche et à droite, autant de fois qu'il le faut pour qu'un carré ait la place d'être formé. La figure <i>Diagonale</i> permet aussi de débloquer des cases autour du plateau.</p>
+<p><b>Figures</b> : on peut les tourner (0°, 90°, 180°, 270°) et les retourner en miroir. Les figures permanentes (<i>Niveau</i>, <i>Ascension</i>, <i>Croix</i>, <i>Bident</i>) sont reliées par un trait épais en relief ; les autres par un trait fin.</p>
 <p><b>Premier joueur</b> : son premier point est fermé d'office (règle de compensation, désactivable à la création de la partie).</p>`;
 /* ============ Utilitaires ============ */
 const NS='http://www.w3.org/2000/svg',COL=['var(--j0)','var(--j1)'];
 const $=id=>document.getElementById(id);
 const H=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
-let S=null,S0={noms:[],nuage:false,nb_parties:0,poids_appris:false},SES=null,FORMES={},cand=null,candNom='',survol=null,menu=null,occupe=false,pret_modif=false;
+let S=null,S0={noms:[],nuage:false,nb_parties:0,poids_appris:false},SES=null,FORMES={},candNom='',sel=[],survol=null,menu=null,occupe=false,pret_modif=false;
 function stocker(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
 function lire(k){try{return localStorage.getItem(k)}catch(e){return null}}
-async function api(u,b,overlay){occupe=true;if(overlay)$('attente').style.display='flex';
- try{const r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(b).toString()}:{});return await r.json()}
- catch(e){return {erreur:"Le serveur ne répond pas."}}
- finally{occupe=false;$('attente').style.display='none'}}
-const etiq=c=>String.fromCharCode(65+c%S.C)+(Math.floor(c/S.C)+1);
+const etiq=c=>lettres(c%S.C)+(Math.floor(c/S.C)+1);
 const nomJ=j=>S&&S.pseudos?S.pseudos[j]:('Joueur '+(j+1));
+
+/* ============ Connexion : serveur, ou moteur embarqué quand elle tombe ============ */
+/* Seul (contre le bot, même écran, casse-têtes), la partie continue dans le navigateur avec le même moteur
+   (perm.wasm), puis elle est renvoyée au serveur quand la connexion revient. À deux en ligne, le coup est
+   gardé et renvoyé dès que possible ; si le serveur a redémarré, la page lui rend la partie. */
+let LOCAL=false,octetsMoteur=null,ouvrier=null,pannes=0;
+const CODE_OUVRIER=`let x;const T=new TextEncoder,D=new TextDecoder;onmessage=async e=>{const {id,octets,t}=e.data;try{
+ if(octets){x=(await WebAssembly.instantiate(octets,{env:{maintenant:()=>Date.now()}})).instance.exports;postMessage({id,r:'{}'});return}
+ const o=T.encode(t),p=x.perm_reserver(o.length);new Uint8Array(x.memory.buffer,p,o.length).set(o);const n=x.perm_api();
+ postMessage({id,r:D.decode(new Uint8Array(x.memory.buffer,x.perm_reponse(),n))})}catch(err){postMessage({id,err:String(err)})}}`;
+function chargerMoteur(){return octetsMoteur??=fetch('/perm.wasm').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{octetsMoteur=null;throw e})}
+function lancerOuvrier(){return ouvrier??=(async()=>{const octets=await chargerMoteur();
+ const w=new Worker(URL.createObjectURL(new Blob([CODE_OUVRIER],{type:'text/javascript'}))),att={};let n=0;
+ w.onmessage=e=>{const a=att[e.data.id];delete att[e.data.id];if(a)e.data.err?a[1](e.data.err):a[0](e.data.r)};
+ const demande=m=>new Promise((ok,non)=>{att[++n]=[ok,non];w.postMessage({...m,id:n})});
+ await demande({octets});return demande})().catch(e=>{ouvrier=null;throw e})}
+const corps=b=>new URLSearchParams(b).toString();
+async function local(u,b){const d=await lancerOuvrier();return JSON.parse(await d({t:(b?'POST':'GET')+'\n'+u+'\n'+(b?corps(b):'')}))}
+async function reseau(u,b,delai=12000){const ac=new AbortController(),t=delai?setTimeout(()=>ac.abort(),delai):0;
+ try{const r=await fetch(u,{signal:ac.signal,...(b?{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:corps(b)}:{})});
+  if(!(r.headers.get('Content-Type')||'').includes('json'))throw Error('réponse inattendue'); // page d'attente de l'hébergeur
+  return await r.json()}finally{clearTimeout(t)}}
+async function api(u,b,delai){occupe=true;
+ try{if(LOCAL)return await local(u,b);
+  const r=await reseau(u,b,delai);etatReseau('');return r}
+ catch(e){return {panne:true,erreur:'Le serveur ne répond pas.'}}
+ finally{occupe=false}}
+function etatReseau(t,c=''){const e=$('reseau');e.textContent=t;e.className=c;e.style.display=t?'block':'none'}
+const estSolo=()=>S&&!S.vide&&(S.enigme||S.moi.length==2||(S.modes||[]).includes('bot'));
+const requeteEtat=(s,v)=>'/api/etat?salle='+encodeURIComponent(s.salle)+'&jeton='+encodeURIComponent(s.jeton)+(v?'&v='+v.version+'&inst='+v.inst:'');
+/* continuer dans le navigateur */
+async function basculer(sauve=S&&S.sauve){
+ if(LOCAL)return true;
+ try{let r;
+  if(S&&S.enigme)r=await local('/api/enigme',{id:S.enigme.id,nom:S.pseudos[0]});
+  else if(sauve&&SES)r=await local('/api/restaurer',{partie:sauve,jeton:SES.jeton});
+  if(!r||r.erreur)return false;
+  LOCAL=true;pannes=0;if(r.jeton)SES={salle:r.salle,jeton:r.jeton};
+  recevoir(r);etatReseau('Hors connexion : la partie continue sur votre appareil.','bas');return true}catch(e){return false}}
+/* la connexion est revenue : on rend la partie au serveur */
+let essaiRetour=0;
+async function revenir(){
+ if(!LOCAL||occupe||!S||S.vide||S.enigme||S.phase!='jeu'||Date.now()-essaiRetour<6000)return;
+ if(!S.fini&&!aMoi())return;
+ essaiRetour=Date.now();const v=S.version;
+ try{const r=await reseau('/api/restaurer',{partie:S.sauve,jeton:SES.jeton},8000);
+  if(r.erreur||occupe||S.version!=v)return;
+  LOCAL=false;const g=[sel,candNom];recevoir(r,true);[sel,candNom]=g;dessiner();etatReseau('Connexion revenue : partie synchronisée.','bon');setTimeout(()=>{if(!LOCAL)etatReseau('')},3000)}catch(e){}}
+addEventListener('online',()=>{essaiRetour=0;revenir()});
+addEventListener('offline',()=>{if(S&&!S.vide&&!LOCAL){if(estSolo()&&!occupe)basculer();else etatReseau('Connexion perdue. Reconnexion…','bas')}});
+/* une action dans la partie, quoi qu'il arrive à la connexion */
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+async function action(u,b={}){
+ const c0=S.coups;let attendu=false,essais=0;
+ for(;;){
+  const ses=SES;
+  const r=await api(u,{salle:SES.salle,jeton:SES.jeton,version:S.version,...b});
+  if(SES!==ses&&!LOCAL)return null;
+  if(!r.panne){
+   if(r.erreur&&/n'existe pas/.test(r.erreur)&&await rendreAuServeur())continue;
+   if(r.erreur&&attendu){const e=await api(requeteEtat(SES));if(e.panne)continue;if(!e.erreur)recevoir(e,true);if(S.coups==c0&&essais++<3)continue;return null} // soit le premier envoi était arrivé, soit le serveur a redémarré : on renvoie
+   return r}
+  if(estSolo()){const e=S.enigme;if(await basculer()){if(e)return null;continue}return r}
+  etatReseau('Connexion perdue. Votre coup sera envoyé dès qu\'elle revient…','bas');attendu=true;
+  occupe=true;await pause(2000);occupe=false;if(!SES)return null}}
+async function rendreAuServeur(){
+ if(!S||S.phase!='jeu'||!S.sauve||!SES)return false;
+ try{const r=await reseau('/api/restaurer',{partie:S.sauve,jeton:SES.jeton});if(r.erreur)return false;recevoir(r,true);return true}catch(e){return false}}
+/* tout nouvel état passe ici : sons, copie de secours, affichage */
+function recevoir(r,muet){const a=S;if(r.jeton)delete r.jeton;S=r;viderChoix();menu=null;
+ if(SES&&S.sauve)stocker('perm_sauve',S.sauve);
+ if(!muet)sonner(a,S);dessiner()}
+function telecharger(){if(!S||!S.sauve)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.sauve],{type:'text/plain'}));
+ a.download='partie-perm-'+S.salle+'-tour'+S.tour+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+function quitter(){if(!S||!S.enigme){stocker('perm_session',null);stocker('perm_sauve',null)}SES=null;S=null;LOCAL=false;etatReseau('');dessiner()}
+$('fichierPartie').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ const p={partie:await f.text()};LOCAL=false;let r=await api('/api/restaurer',p);
+ if(r.panne){try{r=await local('/api/restaurer',p);if(!r.erreur){if(r.presents.includes(false)){alert('Pas de connexion : une partie avec un ami en a besoin.');return}LOCAL=true}}catch(x){}}
+ if(r.erreur)alert(r.erreur);else adopter(r)};
+
+/* ============ Sons (fabriqués par le navigateur, aucun fichier) ============ */
+let son=lire('perm_son')!='0',AC=null,sortie=null;
+function audio(){if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C();sortie=AC.createGain();sortie.gain.value=.32;sortie.connect(AC.destination)}if(AC.state=='suspended')AC.resume();return AC}
+for(const t of ['pointerdown','keydown'])addEventListener(t,()=>{if(son)audio()},{passive:true});
+function note(f,t,d=.18,v=.5,type='sine',f2=0){const o=AC.createOscillator(),g=AC.createGain(),x=AC.currentTime+t;o.type=type;o.frequency.setValueAtTime(f,x);if(f2)o.frequency.exponentialRampToValueAtTime(f2,x+d);
+ g.gain.setValueAtTime(0.0001,x);g.gain.exponentialRampToValueAtTime(v,x+.008);g.gain.exponentialRampToValueAtTime(.0001,x+d);o.connect(g).connect(sortie);o.start(x);o.stop(x+d+.02)}
+let bruitBlanc=null;
+function gratte(t,d=.12,v=.5,f=2600,q=.8){if(!bruitBlanc){bruitBlanc=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const b=bruitBlanc.getChannelData(0);for(let i=0;i<b.length;i++)b[i]=Math.random()*2-1}
+ const s=AC.createBufferSource(),b=AC.createBiquadFilter(),g=AC.createGain(),x=AC.currentTime+t;s.buffer=bruitBlanc;b.type='bandpass';b.frequency.setValueAtTime(f,x);b.frequency.linearRampToValueAtTime(f*1.35,x+d);b.Q.value=q;
+ g.gain.setValueAtTime(.0001,x);g.gain.linearRampToValueAtTime(v,x+d*.25);g.gain.linearRampToValueAtTime(.0001,x+d);s.connect(b).connect(g).connect(sortie);s.start(x,Math.random()*.5,d+.02)}
+const SONS={
+ pose:t=>vintage?(gratte(t,.05,.9,1500),gratte(t+.06,.07,.5,2100)):(note(520,t,.12,.5,'triangle',390),note(1040,t,.05,.15)),
+ forme:t=>vintage?[0,.13,.27].forEach(k=>gratte(t+k,.12,.7,2300+k*2500)):[523,659,784].forEach((f,i)=>note(f,t+i*.07,.28,.38,'triangle')),
+ reserve:t=>vintage?gratte(t,.24,.5,1900,1.2):note(880,t,.1,.25,'sine',990),
+ bouclier:t=>vintage?[0,.07,.14,.21].forEach(k=>gratte(t+k,.06,.5,2700)):(note(700,t,.3,.25),note(1400,t,.35,.14)),
+ ouvre:t=>vintage?gratte(t,.1,.6,3200):note(340,t,.16,.35,'triangle',560),
+ detruit:t=>vintage?[0,.06,.12].forEach(k=>gratte(t+k,.09,1,1100,.5)):(note(210,t,.3,.6,'sawtooth',60),gratte(t,.18,.7,700,.5)),
+ debloque:t=>note(440,t,.2,.35,'sine',880),
+ carte:t=>{gratte(t,.09,.7,3600,.6);note(620,t+.05,.1,.25,'triangle')},
+ tour:t=>{note(660,t,.16,.22);note(880,t+.12,.22,.22)},
+ gagne:t=>[523,659,784,1047,1319].forEach((f,i)=>note(f,t+i*.11,.45,.4,'triangle')),
+ perdu:t=>[392,349,311,262].forEach((f,i)=>note(f,t+i*.17,.4,.32,'triangle')),
+ nul:t=>[440,440].forEach((f,i)=>note(f,t+i*.2,.25,.25))};
+const VERBES=[['pose un bouclier','bouclier'],['pose','pose'],['forme','forme'],['réserve','reserve'],['annule','detruit'],['ouvre','ouvre'],['vise','detruit'],['sacrifie','detruit'],['protège','bouclier'],['utilise','bouclier'],['débloque','debloque']];
+function jouerSon(n,t=0){if(!son||!audio()||AC.state=='closed'||!SONS[n])return;try{SONS[n](t)}catch(e){}}
+function sonner(a,b){if(!son||!b||b.vide||document.hidden&&!b.fini)return;
+ const meme=a&&!a.vide&&a.salle==b.salle;
+ if(b.phase=='tirage'){if(!meme||a.k!=b.k)jouerSon('carte');return}
+ if(b.phase!='jeu')return;
+ let t=0;
+ if(meme&&a.phase=='jeu'&&b.coups>a.coups)b.journal.slice(0,Math.min(3,b.coups-a.coups)).reverse().forEach(l=>{const v=VERBES.find(x=>l[2].startsWith(x[0]));if(v){jouerSon(v[1],t);t+=.12}});
+ const st=x=>x&&x.enigme&&x.enigme.statut,e=st(b);
+ if(e){if(e!=st(a)&&meme){if(e=='reussi')jouerSon('gagne',t+.2);if(e=='rate')jouerSon('perdu',t+.2)}return}
+ if(b.fini&&meme&&!a.fini)jouerSon(b.gagnant===null?'nul':b.moi.includes(b.gagnant)?'gagne':'perdu',t+.25);
+ else if(!b.fini&&b.moi.length==1&&b.decideur===b.moi[0]&&meme&&a.phase=='jeu'&&a.decideur!==b.moi[0])jouerSon('tour',t+.12)}
+function majSon(){$('bSon').textContent=son?'🔊':'🔇';$('bSon').title=son?'Couper le son':'Activer le son'}
+$('bSon').onclick=()=>{son=!son;stocker('perm_son',son?'1':'0');majSon();if(son)jouerSon('pose')};
 
 /* ============ Dessin des formes (aide-mémoire, bulle) ============ */
 let compteurSvg=0;
@@ -250,7 +403,7 @@ function formeSVG(d,s=26,coul='var(--j0)'){
  {const T=[...d.pts,...d.creux,...(d.cible?[d.cible]:[])],mr=Math.min(...T.map(x=>x[0])),mc=Math.min(...T.map(x=>x[1]));
   if(mr||mc){const sh=x=>[x[0]-mr,x[1]-mc];d={...d,pts:d.pts.map(sh),creux:d.creux.map(sh),cible:d.cible?sh(d.cible):null}}}
  const pts=d.pts.slice();let ghost=null;
- if(d.variable&&d.nom=='ligne'){const l=pts[pts.length-1];ghost=[l[0],l[1]+1]}
+ if(d.variable&&(d.nom=='ligne'||d.nom=='diagonale')){const l=pts[pts.length-1];ghost=[l[0]+(d.nom=='diagonale'?1:0),l[1]+1]}
  const tout=[...pts,...d.creux,...(d.cible?[d.cible]:[]),...(ghost?[ghost]:[])];
  const R=Math.max(...tout.map(p=>p[0]))+1,C=Math.max(...tout.map(p=>p[1]))+1,id='h'+(++compteurSvg);
  const ctr=p=>[p[1]*s+s/2,p[0]*s+s/2];
@@ -327,15 +480,15 @@ $('bAlea').onclick=()=>{for(const P of [P0,P1])P.set([...S0.noms].sort(()=>Math.
 function majFormulaire(){const a=$('adv').value;
  $('ligBot').style.display=a=='bot'?'flex':'none';
  $('ligSiege').querySelector('label').style.display=a=='ecran'?'none':'';
- $('blocD1').style.display=a=='ami'?'none':'';
+ if(a!='ami')equiAmi=false;$('blocD1').style.display=a=='ami'&&!equiAmi?'none':'';
  $('titreD0').textContent=a=='ecran'?'Deck du joueur 1':'Mon deck';
  $('blocPal1').style.display=a=='ami'?'none':'';$('niv1').parentNode.style.display=a=='ami'?'none':'';
  $('quiN0').textContent=a=='ecran'?'(joueur 1)':'(le mien)';$('quiN1').textContent=a=='ecran'?'(joueur 2)':'(adversaire)';$('quiC0').textContent=a=='ecran'?'Couleur du joueur 1':'Ma couleur';$('quiC1').textContent=a=='ecran'?'Couleur du joueur 2':'Couleur adverse';
  $('qui0').textContent=a=='ecran'?'le deck du joueur 1':'mon deck';$('lblNb1').style.display=a=='ecran'?'':'none';
  $('cptD0').textContent='('+nbF('nbFig')+' figure(s))';$('cptD1').textContent='('+(a=='ecran'?nbF('nbFig1'):5)+' figure(s))';
- $('titreD1').textContent=a=='ecran'?'Deck du joueur 2':'Deck de l\'adversaire';
+ $('titreD1').textContent=a=='ecran'?'Deck du joueur 2':a=='ami'?'Deck de votre ami':'Deck de l\'adversaire';
  $('optAppris').disabled=!S0.poids_appris;if(S0.nuage)$('optAppris').style.display='none'}
-$('adv').onchange=majFormulaire;
+$('adv').onchange=()=>{equiAmi=false;majFormulaire()};$('bEqui').onclick=decksEquilibres;
 
 /* ============ Création / adhésion ============ */
 function ouvrirNouvelle(){$('pseudo').value=lire('perm_pseudo')||'';majFormulaire();$('dlgNouvelle').showModal()}
@@ -343,12 +496,14 @@ $('bNouvelle').onclick=ouvrirNouvelle;
 function ouvrirRejoindre(code){$('codeRej').value=(code||'').toUpperCase();$('pseudoRej').value=lire('perm_pseudo')||'';$('dlgRejoindre').showModal()}
 $('bRejoindre').onclick=()=>ouvrirRejoindre();
 function adopter(r){ // r = état + jeton
- if(r.jeton){SES={salle:r.salle,jeton:r.jeton};stocker('perm_session',JSON.stringify(SES))}
- S=r;cand=null;survol=null;menu=null;pret_modif=false;dessiner()}
-$('bGo').onclick=async e=>{
+ if(r.jeton){SES={salle:r.salle,jeton:r.jeton};if(!r.enigme)stocker('perm_session',JSON.stringify(SES))}
+ if(!LOCAL)etatReseau('');pret_modif=false;S=null;recevoir(r)}
+$('bGo').onclick=e=>lancerCreation(e,false);$('bMega').onclick=e=>lancerCreation(e,true);
+async function lancerCreation(e,mega){
  const a=$('adv').value,d0=P0.get(),d1=P1.get();
  const n0=nbF('nbFig'),n1=a=='ecran'?nbF('nbFig1'):5;
- if(d0.length!=n0||(a!='ami'&&d1.length!=n1)){e.preventDefault();alert('Choisissez exactement '+n0+(a=='ami'?'':' (joueur 1) / '+n1+' (joueur 2)')+' figure(s) par deck.');return}
+ if(mega&&n0>11){e.preventDefault();alert('Au méga tirage, 11 figures au plus par joueur.');return}
+ if(!mega&&(d0.length!=n0||(a!='ami'&&d1.length!=n1))){e.preventDefault();alert('Choisissez exactement '+n0+(a=='ami'?'':' (joueur 1) / '+n1+' (joueur 2)')+' figure(s) par deck.');return}
  let siege=$('siege').value;if(siege=='alea')siege=String(Math.random()<.5?0:1);if(a=='ecran')siege='0';
  const pseudo=$('pseudo').value.trim();stocker('perm_pseudo',pseudo);
  const p={adversaire:a,nom:pseudo,siege,premier:$('premier').value,taille:$('taille').value,pf:$('pf').checked?'1':'0',prof:$('prof').value,style:$('style').value};
@@ -358,120 +513,186 @@ $('bGo').onclick=async e=>{
  p['coul'+sg]=c0;p['coul'+(1-sg)]=c1;
  if(a=='ecran'){p.deck0=d0.join(',');p.deck1=d1.join(',')}
  else if(a=='bot'){p['deck'+siege]=d0.join(',');p['deck'+(1-siege)]=d1.join(',')}
- else p['deck'+siege]=d0.join(',');
- const r=await api('/api/creer',p,a=='bot'&&$('prof').value!='1');
- if(r.erreur)alert(r.erreur);else adopter(r)};
+ else{p['deck'+siege]=d0.join(',');if(equiAmi&&d1.length==5)p['deck'+(1-siege)]=d1.join(',')}
+ if(mega){delete p.deck0;delete p.deck1;p.tirage=n0}
+ await creerPartie(p,a)}
+async function creerPartie(p,a){LOCAL=false;
+ let r=await api('/api/creer',p);
+ if(r.panne&&a!='ami'){try{r=await local('/api/creer',p);LOCAL=!r.erreur;if(LOCAL)etatReseau('Hors connexion : la partie se joue sur votre appareil.','bas')}catch(e){}}
+ if(r.erreur)alert(r.erreur);else adopter(r)}
 $('bGoRej').onclick=async e=>{
  const code=$('codeRej').value.trim().toUpperCase();if(!code){e.preventDefault();return}
  const pseudo=$('pseudoRej').value.trim();stocker('perm_pseudo',pseudo);
- const r=await api('/api/rejoindre',{salle:code,nom:pseudo});
+ LOCAL=false;const r=await api('/api/rejoindre',{salle:code,nom:pseudo});
  if(r.erreur)alert(r.erreur);else{history.replaceState(null,'',location.pathname);adopter(r)}};
 
 /* ============ Apprentissage (local) ============ */
 $('bApprendre').onclick=()=>{$('rapport').style.display='none';$('dlgApprendre').showModal()};
 $('bLancerApp').onclick=async()=>{const b=$('bLancerApp');b.disabled=true;b.textContent='Apprentissage en cours…';
- const r=await api('/api/apprendre',{});$('rapport').textContent=r.rapport||r.erreur||'';$('rapport').style.display='block';b.disabled=false;b.textContent='Relancer';
+ const r=await api('/api/apprendre',{},0);$('rapport').textContent=r.rapport||r.erreur||'';$('rapport').style.display='block';b.disabled=false;b.textContent='Relancer';
  const e=await api('/api/etat');S0=Object.assign(S0,{nb_parties:e.nb_parties,poids_appris:e.poids_appris});dessiner()};
 
 /* ============ Cycle de vie ============ */
 async function init(){
- try{FORMES={};(await (await fetch('/api/figures')).json()).forEach(f=>FORMES[f.nom]=f)}catch(e){}
- const r=await api('/api/etat');S0=Object.assign(S0,r);batirPickers();
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+ majSon();
+ const lireBase=async u=>{try{return await reseau(u)}catch(e){return await local(u)}};
+ try{FORMES={};(await lireBase('/api/figures')).forEach(f=>FORMES[f.nom]=f)}catch(e){}
+ try{S0=Object.assign(S0,await lireBase('/api/etat'))}catch(e){}
+ batirPickers();
  $('bApprendre').style.display=S0.nuage?'none':'';
  const hash=location.hash.replace('#','').trim();
  let s=null;try{s=JSON.parse(lire('perm_session')||'null')}catch(e){}
  if(hash&&(!s||s.salle!=hash.toUpperCase())){ouvrirRejoindre(hash)}
- if(s){const e=await api('/api/etat?salle='+encodeURIComponent(s.salle)+'&jeton='+encodeURIComponent(s.jeton));
-  if(e.erreur){stocker('perm_session',null)}else{SES=s;S=e}}
- dessiner();setInterval(sonder,1500)}
+ if(s){const sauve=lire('perm_sauve');SES=s;const e=await api(requeteEtat(s));
+  if(!e.erreur)recevoir(e,true);
+  else if(!e.panne&&sauve){const r=await api('/api/restaurer',{partie:sauve,jeton:s.jeton});if(r.erreur)quitter();else recevoir(r,true)} // le serveur a redémarré
+  else if(e.panne&&sauve&&await basculer(sauve)){if(!estSolo()){S=null;SES=s;LOCAL=false;etatReseau('Connexion perdue : rechargez la page quand elle revient pour reprendre la partie.','bas')}}
+  else if(!e.panne)quitter();else SES=null}
+ appliquerVintage();dessiner();
+ setTimeout(()=>chargerMoteur().catch(()=>{}),2500); // prêt à prendre le relais si la connexion tombe
+ reseau('/api/enigmes').then(l=>ENIGMES=l).catch(()=>{});
+ // le bot joue une action toutes les demi-secondes : on regarde alors bien plus souvent
+ let n=0;setInterval(()=>{n++;if(botJoue()||n%6==0)sonder();if(LOCAL&&n%8==0)revenir()},250)}
+/* quelque chose va-t-il se jouer tout seul ? */
+const botJoue=()=>S&&!S.vide&&(S.enigme?['riposte','demo'].includes(S.enigme.statut):S.phase=='tirage'?S.modes[S.a_qui]=='bot':S.phase=='jeu'&&!S.fini&&S.decideur!==null&&S.modes[S.decideur]=='bot');
+let enVol=false;
 async function sonder(){
- if(!SES||occupe||!S||S.vide)return;
- try{const r=await (await fetch('/api/etat?salle='+encodeURIComponent(SES.salle)+'&jeton='+encodeURIComponent(SES.jeton)+'&v='+S.version)).json();
-  if(occupe)return;
-  if(r.erreur){stocker('perm_session',null);SES=null;S=null;dessiner();alert(r.erreur);return}
-  if(r.inchange){if(S.co&&JSON.stringify(S.co)!=JSON.stringify(r.co)){S.co=r.co;panneau()}return}
+ if(!SES||occupe||enVol||!S||S.vide)return;
+ enVol=true;const ses=SES,etaitLocal=LOCAL;
+ try{const r=LOCAL?await local(requeteEtat(SES,S)):await reseau(requeteEtat(SES,S),null,8000);
+  if(pannes){pannes=0;if(!LOCAL)etatReseau('')}
+  if(occupe||SES!==ses||LOCAL!=etaitLocal)return;
+  if(r.erreur){if(await rendreAuServeur())return;quitter();alert(r.erreur);return}
+  if(r.inst!==undefined&&r.inst!=S.inst){if(r.phase=='jeu'&&S.phase=='jeu'&&r.coups<S.coups&&await rendreAuServeur())return} // serveur redémarré, et nous avons la partie la plus avancée
+  else if(r.version!==undefined&&r.version<S.version)return; // réponse périmée
+  if(r.inchange){if(S.co&&JSON.stringify(S.co)!=JSON.stringify(r.co)){S.co=r.co;if(S.phase=='jeu')panneau()}return}
   const avant=S&&S.phase=='jeu'&&aMoi();
-  S=r;cand=null;survol=null;menu=null;dessiner();
-  if(S.phase=='jeu'&&aMoi()&&!avant)notifier()}catch(e){}}
+  recevoir(r);
+  if(S.phase=='jeu'&&aMoi()&&!avant)notifier()}
+ catch(e){if(!LOCAL&&SES===ses&&S){pannes++;if(pannes>1){if(estSolo()&&!occupe)await basculer();else etatReseau('Connexion perdue. Reconnexion…','bas')}}}
+ finally{enVol=false}}
 function notifier(){document.title='● À vous de jouer — Le Jeu de la Perm';}
 addEventListener('focus',()=>{document.title='Le Jeu de la Perm'});
-async function jouer(i){if(occupe)return;menu=null;cand=null;survol=null;
- const r=await api('/api/jouer',{salle:SES.salle,jeton:SES.jeton,i,version:S.version},S.modes.includes('bot'));
- if(r.erreur){const e=await api('/api/etat?salle='+encodeURIComponent(SES.salle)+'&jeton='+encodeURIComponent(SES.jeton));if(!e.erreur){S=e;dessiner()}alert(r.erreur);return}
- S=r;dessiner();document.title='Le Jeu de la Perm'}
-const aMoi=()=>S&&S.phase=='jeu'&&!S.fini&&S.decideur!==null&&S.moi.includes(S.decideur);
-const humainDecide=aMoi;
+async function jouer(i){if(occupe)return;menu=null;viderChoix();
+ const r=await action('/api/jouer',{i});if(!r)return;
+ if(r.erreur){const e=await api(requeteEtat(SES));if(!e.erreur)recevoir(e);if(!/périmée/.test(r.erreur))alert(r.erreur);return}
+ recevoir(r);document.title='Le Jeu de la Perm'}
+const aMoi=()=>S&&S.phase=='jeu'&&!S.fini&&(!S.enigme||S.enigme.statut=='encours')&&S.decideur!==null&&S.moi.includes(S.decideur);
 const enLigne=()=>S&&S.modes.every(m=>m=='humain')&&S.moi.length==1;
 
 /* ============ Affichage ============ */
-function montrer(vue){ // 'accueil' | 'lobby' | 'jeu'
+let vintage=lire('perm_vintage')=='1';
+function appliquerVintage(){document.body.classList.toggle('vintage',vintage);$('bVintage').textContent=vintage?'🎨 Mode classique':'✏️ Mode vintage';
+ $('bVintage').title=vintage?'Revenir à l\'affichage habituel':'Jouer sur une page de cahier de brouillon';dessinerLegende();if(S&&S.phase=='jeu')dessiner()}
+$('bVintage').onclick=()=>{vintage=!vintage;stocker('perm_vintage',vintage?'1':'0');appliquerVintage()};
+function montrer(vue){ // 'accueil' | 'lobby' | 'tirage' | 'jeu'
+ $('tirage').style.display=vue=='tirage'?'block':'none';
  $('accueil').style.display=vue=='accueil'?'block':'none';$('lobby').style.display=vue=='lobby'?'block':'none';
- $('zone').style.display=$('lateral').style.display=vue=='jeu'?'':'none'}
+ $('zone').style.display=$('lateral').style.display=vue=='jeu'?'':'none';
+ // à l'accueil, les trois boutons sont déjà au centre de la page
+ for(const id of ['bAideMemoire','bRejoindre','bNouvelle'])$(id).style.display=vue=='accueil'?'none':''}
+
+/* ---- choix d'une figure en cliquant ses points (figure à former, ou figure déjà formée à cibler) ---- */
+const cibleFigure=()=>S.kind=='cibler_fig'||S.kind=='cibler_ouvrir';
+function baseChoix(){if(!aMoi())return null;if(S.kind=='tactique')return S.actions.filter(a=>a.t=='former');if(cibleFigure())return S.actions.filter(a=>a.t=='figure');return null}
+const touche=(a,c)=>a.cases.includes(c)||(a.creux||[]).includes(c)||a.cible===c;
+function listeChoix(){return (baseChoix()||[]).filter(a=>(!candNom||a.nom==candNom)&&sel.every(c=>touche(a,c)))}
+const complets=l=>l.filter(a=>sel.length&&a.cases.every(c=>sel.includes(c)));
+function propose(l){if(!candNom&&!sel.length)return null;if(l.length==1)return l[0];const e=complets(l);return e.length==1?e[0]:null}
+function viderChoix(){candNom='';sel=[];survol=null}
+function choisirCase(c){const k=sel.indexOf(c);if(k>=0)sel.splice(k,1);else sel.push(c);survol=null;
+ const l=listeChoix();if(cibleFigure()&&l.length==1){jouer(l[0].i);return}dessiner()}
+/* cases encore utiles pour préciser le choix : les points, puis les cases rouges ou hachurées s'il reste une ambiguïté */
+function casesChoix(l){const o={};l.forEach(a=>a.cases.forEach(c=>o[c]=1));
+ const e=complets(l);if(e.length>1)e.forEach(a=>{(a.creux||[]).forEach(c=>o[c]=1);if(a.cible!==null&&a.cible!==undefined)o[a.cible]=1});
+ sel.forEach(c=>o[c]=1);return o}
+const nomFig=n=>(FIG[n]||{t:n}).t;
+
+function lettres(c){return c<26?String.fromCharCode(65+c):String.fromCharCode(64+Math.floor(c/26))+String.fromCharCode(65+c%26)}
+const T=44,M=26;
+let ctrC=null;
 function dessiner(pan=true){
  $('nbParties').textContent=S0.nb_parties||0;
  if(S&&S.coul)appliquerCouleurs(S.coul);
  if(!S||S.vide){montrer('accueil');return}
  if(S.phase=='attente'){montrer('lobby');dessinerLobby();return}
+ if(S.phase=='tirage'){montrer('tirage');dessinerTirage();return}
  montrer('jeu');
  const svg=$('svg');svg.innerHTML='';
- const R=S.R,C=S.C,T=44,M=26;
+ const R=S.R,C=S.C;
  svg.setAttribute('viewBox',`0 0 ${C*T+M*2} ${R*T+M*2}`);
  const defs=el('defs',{},svg);
  const pat=el('pattern',{id:'hach',width:8,height:8,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},defs);
  el('rect',{width:8,height:8,fill:'rgba(120,120,120,.10)'},pat);el('line',{x1:0,y1:0,x2:0,y2:8,stroke:'rgba(120,120,120,.55)','stroke-width':2},pat);
+ if(vintage)fondCahier(svg,defs,R,C);
  const g=el('g',{transform:`translate(${M},${M})`},svg);
- for(let c=0;c<C;c++){const t=el('text',{x:c*T+T/2,y:-9,'text-anchor':'middle','font-size':12,fill:'var(--muted)'},g);t.textContent=String.fromCharCode(65+c);
-  const t2=el('text',{x:c*T+T/2,y:R*T+19,'text-anchor':'middle','font-size':12,fill:'var(--muted)'},g);t2.textContent=String.fromCharCode(65+c)}
- for(let r=0;r<R;r++){const t=el('text',{x:-10,y:r*T+T/2+4,'text-anchor':'end','font-size':12,fill:'var(--muted)'},g);t.textContent=r+1;
-  const t2=el('text',{x:C*T+10,y:r*T+T/2+4,'text-anchor':'start','font-size':12,fill:'var(--muted)'},g);t2.textContent=r+1}
+ const texte=(x,y,a,t)=>{const e=el('text',{x,y,'text-anchor':a,'font-size':12,fill:'var(--muted)'},g);e.textContent=t};
+ for(let c=0;c<C;c++){texte(c*T+T/2,-9,'middle',lettres(c));texte(c*T+T/2,R*T+19,'middle',lettres(c))}
+ for(let r=0;r<R;r++){texte(-10,r*T+T/2+4,'end',r+1);texte(C*T+10,r*T+T/2+4,'start',r+1)}
+ const absente=new Set(S.absentes||[]);
  const cellules={};S.actions.forEach(a=>{if(a.cell!==undefined)(cellules[a.cell]??=[]).push(a)});
- const fc={};if(cand)cand.forEach(a=>a.cases.forEach(c=>fc[c]=1));
- const surb=new Set(survol&&survol.cases||[]),surbC=new Set(survol&&survol.creux||[]);
- const cible=survol&&survol.cible;
+ const base=baseChoix(),liste=base?listeChoix():[],prop=base?propose(liste):null,fc=base?casesChoix(liste):{};
+ const vu=survol||prop;
+ const surb=new Set([...(vu&&vu.cases||[]),...sel]),surbC=new Set(vu&&vu.creux||[]);
+ const cible=vu&&vu.cible;
  const pos=c=>[(c%C)*T,Math.floor(c/C)*T];
- const ctr=c=>{const [x,y]=pos(c);return [x+T/2,y+T/2]};
- const fondFig={};S.figs.forEach(f=>f.cases.forEach(c=>fondFig[c]=f));
- const peut=humainDecide();const zones={};
+ const ctr=c=>{const [x,y]=pos(c);return [x+T/2,y+T/2]};ctrC=ctr;
+ const fondFig={};S.figs.forEach(f=>f.cases.forEach(c=>(fondFig[c]??=[]).push(f)));
+ const peut=aMoi();const zones={};
  for(let c=0;c<R*C;c++){const [x,y]=pos(c);
-  const r=el('rect',{x,y,width:T,height:T,fill:'transparent',stroke:'var(--grid)','stroke-width':1},g);
-  if(surb.has(c)){r.setAttribute('fill','var(--ok)');r.setAttribute('fill-opacity','.35')}
-  const clic=peut&&(cand?fc[c]:cellules[c]);
-  if(clic){const ring=(S.kind=='poser'&&!cand)?el('rect',{x:x+14,y:y+14,width:T-28,height:T-28,rx:4,fill:'var(--ok)',opacity:.35},g):el('rect',{x:x+2,y:y+2,width:T-4,height:T-4,rx:6,fill:'none',stroke:'var(--ok)','stroke-width':2,'stroke-dasharray':cand?'0':'4 3',opacity:.85},g);
-   const z=el('rect',{x,y,width:T,height:T,fill:'transparent',cursor:'pointer'},g);zones[c]=z;
-   z.onmouseenter=()=>{ring.setAttribute('stroke-width',4);if(!cand&&cellules[c]&&cellules[c].length==1&&cellules[c][0].t=='poser'){fantome(g,c,pos)}};
-   z.onmouseleave=()=>{ring.setAttribute('stroke-width',2);g.querySelectorAll('.fant').forEach(n=>n.remove())};
-   z.onclick=()=>{if(cand)filtrer(c);else{const l=cellules[c];if(l.length==1)jouer(l[0].i);else{menu={c,l};panneau()}}}}}
+  if(absente.has(c)){ // hors du plateau : invisible, sauf pendant le déblocage (cases grisées)
+   if(S.kind!='debloquer')continue;
+   el('rect',{x:x+1,y:y+1,width:T-2,height:T-2,rx:3,class:'grisee'},g)}
+  else el('rect',{x,y,width:T,height:T,fill:'transparent',stroke:'var(--grid)','stroke-width':1},g);
+  if(surb.has(c))el('rect',{x,y,width:T,height:T,fill:'var(--ok)','fill-opacity':.35},g);
+  const clic=peut&&(base?fc[c]:cellules[c]);
+  if(clic){const ring=(S.kind=='poser')?el('rect',{x:x+14,y:y+14,width:T-28,height:T-28,rx:4,fill:'var(--ok)',opacity:.35},g):S.kind=='debloquer'?el('rect',{x:x+2,y:y+2,width:T-4,height:T-4,rx:5,fill:'none'},g):el('rect',{x:x+2,y:y+2,width:T-4,height:T-4,rx:6,fill:'none',stroke:'var(--ok)','stroke-width':2,'stroke-dasharray':sel.includes(c)?'0':'4 3',opacity:.85},g);
+   const z=el('rect',{x,y,width:T,height:T,fill:'transparent',cursor:'pointer','data-c':c},g);zones[c]=z;
+   z.onmouseenter=()=>{if(S.kind=='debloquer')ring.setAttribute('stroke','var(--ok)');ring.setAttribute('stroke-width',4);if(!base&&cellules[c]&&cellules[c].length==1&&cellules[c][0].t=='poser'){fantome(g,c)}};
+   z.onmouseleave=()=>{if(S.kind=='debloquer')ring.setAttribute('stroke','none');ring.setAttribute('stroke-width',2);g.querySelectorAll('.fant').forEach(n=>n.remove())};
+   z.onclick=()=>{if(base)choisirCase(c);else{const l=cellules[c];if(l.length==1)jouer(l[0].i);else{menu={c,l};panneau()}}}}}
+ if(vintage)contourPlateau(g,R,C,absente);
  S.creux.forEach(c=>{const [x,y]=pos(c);el('rect',{x:x+1,y:y+1,width:T-2,height:T-2,fill:'url(#hach)','pointer-events':'none'},g)});
  surbC.forEach(c=>{const [x,y]=pos(c);el('rect',{x:x+1,y:y+1,width:T-2,height:T-2,fill:'url(#hach)',stroke:'var(--ok)','stroke-dasharray':'3 3','pointer-events':'none'},g)});
  if(cible!==null&&cible!==undefined){const [x,y]=pos(cible);el('rect',{x:x+3,y:y+3,width:T-6,height:T-6,fill:'none',stroke:'var(--warn)','stroke-width':3,'pointer-events':'none'},g)}
- S.resa.forEach(([c,m,l])=>{const [x,y]=pos(c);for(let q=0;q<2;q++)if(m>>q&1){const pleine=(l>>q&1);
-  el('rect',{x:x+4+q*13,y:y+4,width:10,height:10,rx:2,fill:pleine?COL[q]:'none',stroke:COL[q],'stroke-width':2,'pointer-events':'none'},g)}});
+ S.resa.forEach(([c,m,l])=>{for(let q=0;q<2;q++)if(m>>q&1){if(vintage)resaCahier(g,c,q,l>>q&1);else{const [x,y]=pos(c),pleine=(l>>q&1);
+  el('rect',{x:x+4+q*13,y:y+4,width:10,height:10,rx:2,fill:pleine?COL[q]:'none',stroke:COL[q],'stroke-width':2,'pointer-events':'none'},g)}}});
  if(S.disloc!==null&&S.disloc!==undefined){const [x,y]=pos(S.disloc);el('rect',{x:x+1,y:y+1,width:T-2,height:T-2,rx:6,fill:'none',stroke:'var(--warn)','stroke-width':3,class:'pulse','pointer-events':'none'},g)}
- S.derniers.forEach(c=>{const [x,y]=pos(c);el('rect',{x:x+1,y:y+1,width:T-2,height:T-2,rx:5,fill:'none',stroke:'#e0b000','stroke-width':3,class:'pulse','pointer-events':'none'},g)});
+ S.derniers.forEach(c=>{const [x,y]=pos(c);el('rect',vintage?{x:x+3,y:y+6,width:T-6,height:T-12,rx:3,fill:'#ffe94a','fill-opacity':.5,'pointer-events':'none'}:{x:x+1,y:y+1,width:T-2,height:T-2,rx:5,fill:'none',stroke:'#e0b000','stroke-width':3,class:'pulse','pointer-events':'none'},g)});
  // traits des figures : les points d'une figure formée sont reliés ; une figure disloquée n'a plus de trait
- const liens={};
+ const liens={},cliquables={};if(base&&cibleFigure())liste.forEach(a=>cliquables[a.fig]=a);
  S.figs.forEach(f=>{if(f.ordre.length<2)return;
   let d;
   if(f.nom=='croix'&&f.cases.length==5){const pp=f.cases.map(ctr),m=pp.reduce((q,x)=>[q[0]+x[0]/5,q[1]+x[1]/5],[0,0]);d=pp.map(x=>`M${m[0]} ${m[1]}L${x[0]} ${x[1]}`).join('')}
   else d='M'+f.ordre.map(ctr).map(x=>x.join(' ')).join('L')+(f.poly?'Z':'');
-  const w=f.perm?9:5,pt=f.pointille;
-  const base={d,fill:'none','stroke-linecap':'round','stroke-linejoin':'round','pointer-events':'none'};
-  if(pt)base['stroke-dasharray']=f.perm?'1 13':'1 9';
-  if(f.perm){ // trait épais « en relief » : ombre portée, corps, reflet
-   el('path',{...base,stroke:'#000','stroke-width':w+2,opacity:.28,transform:'translate(1.6,2.6)'},g)}
-  const att={...base,stroke:COL[f.j],'stroke-width':w,opacity:.92,class:'lien'};
-  if(f.poly){att.fill=COL[f.j];att['fill-opacity']=.12}
-  const e=el('path',att,g);e.dataset.w=w;
-  if(f.perm)el('path',{...base,stroke:'#fff','stroke-width':2.4,opacity:.4,transform:'translate(-1.2,-1.6)'},g);
-  liens[f.id]=e});
+  if(vintage)liens[f.id]=figureCahier(g,f);
+  else{
+   const w=f.perm?9:5,pt=f.pointille;
+   const b0={d,fill:'none','stroke-linecap':'round','stroke-linejoin':'round','pointer-events':'none'};
+   if(pt)b0['stroke-dasharray']=f.perm?'1 13':'1 9';
+   if(f.perm)el('path',{...b0,stroke:'#000','stroke-width':w+2,opacity:.28,transform:'translate(1.6,2.6)'},g); // trait épais « en relief » : ombre portée, corps, reflet
+   const att={...b0,stroke:COL[f.j],'stroke-width':w,opacity:.92,class:'lien'};
+   if(f.poly){att.fill=COL[f.j];att['fill-opacity']=.12}
+   const e=el('path',att,g);e.dataset.w=w;
+   if(f.perm)el('path',{...b0,stroke:'#fff','stroke-width':2.4,opacity:.4,transform:'translate(-1.2,-1.6)'},g);
+   liens[f.id]=e}
+  if(cliquables[f.id]){ // on clique directement sur le trait de la figure
+   const z=el('path',{d,fill:f.poly?'transparent':'none',stroke:'transparent','stroke-width':22,'stroke-linecap':'round','pointer-events':'all',cursor:'pointer','data-fig':f.id},g);
+   if(!f.poly)z.setAttribute('pointer-events','stroke');
+   const h=el('path',{d,fill:'none',stroke:'var(--ok)','stroke-width':13,'stroke-linecap':'round','stroke-linejoin':'round',opacity:0,'pointer-events':'none'},g);
+   z.onmouseenter=()=>h.setAttribute('opacity',.45);z.onmouseleave=()=>h.setAttribute('opacity',0);z.onclick=()=>jouer(cliquables[f.id].i)}});
  // points
  S.pts.forEach(([c,o,fm,sh])=>{const [cx,cy]=ctr(c);
-  const f=fondFig[c];const ferme=o<0?fm!=0:(fm>>o&1);
+  const fs=fondFig[c]||[];const ferme=o<0?fm!=0:(fm>>o&1);
   const couleur=o<0?'var(--neu)':COL[o];
   const grp=el('g',{'pointer-events':'all'},g);
-  if(zones[c]){grp.style.cursor='pointer';grp.onclick=()=>zones[c].onclick&&zones[c].onclick();grp.addEventListener('mouseenter',()=>zones[c].onmouseenter&&zones[c].onmouseenter());grp.addEventListener('mouseleave',()=>zones[c].onmouseleave&&zones[c].onmouseleave())}
-  const tip=el('title',{},grp);tip.textContent=(o<0?'Point neutre':'Point de '+nomJ(o))+(ferme?' (fermé':' (ouvert')+(f?' — figure '+((FIG[f.nom]||{}).t||f.nom):'')+')'+(sh?' — protégé':'');
-  if(f&&liens[f.id]){const e0=liens[f.id],w0=+e0.dataset.w;grp.onmouseenter=()=>e0.setAttribute('stroke-width',w0+4);grp.onmouseleave=()=>e0.setAttribute('stroke-width',w0)}
+  const tr=fs.map(f=>liens[f.id]).filter(Boolean);
+  if(zones[c]){grp.style.cursor='pointer';grp.setAttribute('data-c',c);grp.onclick=()=>zones[c].onclick&&zones[c].onclick()}
+  grp.onmouseenter=()=>{if(zones[c]&&zones[c].onmouseenter)zones[c].onmouseenter();tr.forEach(e=>e.setAttribute('stroke-width',+e.dataset.w+(vintage?2:4)))};
+  grp.onmouseleave=()=>{if(zones[c]&&zones[c].onmouseleave)zones[c].onmouseleave();tr.forEach(e=>e.setAttribute('stroke-width',e.dataset.w))};
+  const tip=el('title',{},grp);tip.textContent=(o<0?'Point neutre':'Point de '+nomJ(o))+(ferme?' (fermé':' (ouvert')+(fs.length?' — figure'+(fs.length>1?'s ':' ')+fs.map(f=>nomFig(f.nom)+(f.pointille?' (en pointillés)':'')).join(' et '):'')+')'+(sh?' — protégé':'');
+  if(vintage){pointCahier(grp,c,o,fm,ferme,sh,fs.some(f=>f.cases.length>1&&!f.pointille));return}
   if(sh)el('circle',{cx,cy,r:18,fill:'none',stroke:couleur,'stroke-width':2,'stroke-dasharray':'3 3'},grp);
   el('circle',{cx,cy,r:12.5,fill:ferme?couleur:'var(--panel)',stroke:couleur,'stroke-width':3.5},grp);
   if(ferme)el('circle',{cx:cx-3.5,cy:cy-3.5,r:3.5,fill:'#fff','fill-opacity':.35},grp);
@@ -479,74 +700,192 @@ function dessiner(pan=true){
  if(!pan)return;
  panneau();
 }
-function fantome(g,c,pos){const [x,y]=pos(c);const j=S.decideur;el('circle',{cx:x+22,cy:y+22,r:12.5,fill:'none',stroke:COL[j],'stroke-width':3,opacity:.5,class:'fant','pointer-events':'none'},g)}
+function fantome(g,c){const [x,y]=ctrC(c),j=S.decideur;
+ if(vintage){const e=el('g',{class:'fant',opacity:.4,'pointer-events':'none'},g);marque(e,x,y,j,c);return}
+ el('circle',{cx:x,cy:y,r:12.5,fill:'none',stroke:COL[j],'stroke-width':3,opacity:.5,class:'fant','pointer-events':'none'},g)}
+
+/* ============ Mode vintage : la page de cahier de brouillon ============ */
+const ENCRE=['#1d1b1a','#23408e'],MINE='#5b5852';
+/* petit hasard stable : le dessin tremble un peu, mais ne bouge pas d'un rafraîchissement à l'autre */
+const hz=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)-.5};
+function traitMain(a,b,n,amp=2.4){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,k=hz(n)*amp*Math.min(2.2,L/40);
+ return `M${a[0]+hz(n+1)*amp} ${a[1]+hz(n+2)*amp}Q${(a[0]+b[0])/2-dy/L*k} ${(a[1]+b[1])/2+dx/L*k} ${b[0]+hz(n+3)*amp} ${b[1]+hz(n+4)*amp}`}
+function bouclePts(p,n,amp){const q=p.map((x,i)=>[x[0]+hz(n+i*2)*amp,x[1]+hz(n+i*2+1)*amp]),m=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2],K=q.length;
+ const s=m(q[K-1],q[0]);let d=`M${s[0]} ${s[1]}`;for(let i=0;i<K;i++){const e=m(q[i],q[(i+1)%K]);d+=`Q${q[i][0]} ${q[i][1]} ${e[0]} ${e[1]}`}return d}
+const rond=(x,y,r,n,amp=2.2)=>bouclePts([...Array(9)].map((_,i)=>[x+r*1.06*Math.cos(i*Math.PI/4.5),y+r*1.06*Math.sin(i*Math.PI/4.5)]),n,amp);
+/* un coup de crayon : deux passages légèrement décalés */
+function crayon(g,f,w,plus={}){const a={fill:'none',stroke:MINE,'stroke-width':w,'stroke-linecap':'round','stroke-linejoin':'round','pointer-events':'none',...plus};
+ el('path',{...a,d:f(50),'stroke-width':w*.6,opacity:.45},g);const e=el('path',{...a,d:f(0),opacity:.85},g);e.dataset.w=w;return e}
+function marque(g,x,y,j,n,r=8.5){ // joueur 1 : point noir ; joueur 2 : croix
+ if(j==0)el('path',{d:rond(x,y,r*.92,n*7,1.8),fill:ENCRE[0]},g);
+ else{const a={fill:'none',stroke:ENCRE[1],'stroke-width':r*.36,'stroke-linecap':'round'};el('path',{...a,d:traitMain([x-r,y-r],[x+r,y+r],n*7)},g);el('path',{...a,d:traitMain([x+r,y-r],[x-r,y+r],n*7+9)},g)}}
+function fondCahier(svg,defs,R,C){const W=C*T+M*2,Hh=R*T+M*2;
+ const p=el('pattern',{id:'seyes',x:M,y:M,width:T,height:T,patternUnits:'userSpaceOnUse'},defs);
+ for(let i=1;i<4;i++)el('line',{x1:0,y1:i*T/4,x2:T,y2:i*T/4,stroke:'#9fb4dd','stroke-width':.7,opacity:.55},p);
+ el('path',{d:`M0 0H${T}M0 0V${T}`,stroke:'#8d8fc9','stroke-width':1.3,opacity:.55,fill:'none'},p);
+ el('rect',{width:W,height:Hh,fill:'#fbf6e6'},svg);el('rect',{width:W,height:Hh,fill:'url(#seyes)'},svg);
+ el('line',{x1:M-5,y1:0,x2:M-5,y2:Hh,stroke:'#e0565b','stroke-width':1.6,opacity:.75},svg)}
+function contourPlateau(g,R,C,abs){ // bord du terrain de jeu, tracé au crayon
+ const ex=(r,c)=>r>=0&&r<R&&c>=0&&c<C&&!abs.has(r*C+c);let n=1;
+ for(let r=0;r<=R;r++){let d=-1;for(let c=0;c<=C;c++){const b=c<C&&ex(r-1,c)!=ex(r,c);if(b&&d<0)d=c;if(!b&&d>=0){const a=[d*T,r*T],z=[c*T,r*T],k=n;crayon(g,o=>traitMain(a,z,k*13+o,2),2.2);d=-1;n++}}}
+ for(let c=0;c<=C;c++){let d=-1;for(let r=0;r<=R;r++){const b=r<R&&ex(r,c-1)!=ex(r,c);if(b&&d<0)d=r;if(!b&&d>=0){const a=[c*T,d*T],z=[c*T,r*T],k=n;crayon(g,o=>traitMain(a,z,k*13+o,2),2.2);d=-1;n++}}}}
+function resaCahier(g,c,q,ligne){const [x,y]=ctrC(c),n=c*5+q*3;
+ crayon(g,o=>rond(x,y,18.5,n+o,2.4),1.8);if(ligne)crayon(g,o=>rond(x,y,15,n+20+o,2),1.5); // double rond = réservation définitive
+ el('circle',{cx:x,cy:y-18.5,r:6,fill:'#fbf6e6','pointer-events':'none'},g);const m=el('g',{'pointer-events':'none'},g);marque(m,x,y-18.5,q,n,4)}
+function enveloppe(p){p=p.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const X=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+ const moitie=l=>{const h=[];for(const q of l){while(h.length>1&&X(h[h.length-2],h[h.length-1],q)<=0)h.pop();h.push(q)}h.pop();return h};return moitie(p).concat(moitie(p.reverse()))}
+function figureCahier(g,f){const n=f.id*31+3,pp=f.ordre.map(ctrC);let seg=[];
+ if(f.nom=='croix'&&f.cases.length==5){const p=f.cases.map(ctrC),m=p.reduce((q,x)=>[q[0]+x[0]/5,q[1]+x[1]/5],[0,0]);seg=p.map(x=>[m,x])}
+ else{for(let i=1;i<pp.length;i++)seg.push([pp[i-1],pp[i]]);if(f.poly)seg.push([pp[pp.length-1],pp[0]])}
+ if(f.perm){const e=[];f.cases.map(ctrC).forEach(p=>{for(let i=0;i<12;i++)e.push([p[0]+20*Math.cos(i*Math.PI/6),p[1]+20*Math.sin(i*Math.PI/6)])}); // figure permanente : entourée
+  const h=enveloppe(e);crayon(g,o=>bouclePts(h,n+o,2.2),2,f.pointille?{'stroke-dasharray':'7 6'}:{})}
+ return crayon(g,o=>seg.map((s,i)=>traitMain(s[0],s[1],n+i*5+o)).join(''),2.8,f.pointille?{'stroke-dasharray':'5 7'}:{})}
+function pointCahier(g,c,o,fm,ferme,sh,relie){const [x,y]=ctrC(c);
+ el('rect',{x:x-T/2+2,y:y-T/2+2,width:T-4,height:T-4,fill:'transparent'},g);
+ if(o<0){crayon(g,k=>rond(x,y,7.5,c*3+k,1.3),2.2); // point neutre : un petit cercle, marqué par ceux qui l'ont fermé
+  const q=[0,1].filter(q=>fm>>q&1);q.forEach((j,i)=>marque(g,x+(q.length>1?(i?3.4:-3.4):0),y,j,c,q.length>1?2.4:3.4))}
+ else marque(g,x,y,o,c);
+ if(ferme&&o>=0&&!relie)crayon(g,k=>traitMain([x-14,y+3],[x+14,y-3],c*11+k,1.6),2.6); // fermé = rayé (inutile s'il est déjà relié à d'autres)
+ if(sh){const a=14.5,p=[[x-a,y-a],[x+a,y-a],[x+a,y+a],[x-a,y+a]];crayon(g,k=>[0,1,2,3].map(i=>traitMain(p[i],p[(i+1)%4],c*17+i*5+k,1.8)).join(''),2)}}
 
 function panneau(){
  if(!S||S.phase!='jeu')return;
  $('joueurs').innerHTML=[0,1].map(j=>{
   const figs=S.figs.filter(f=>f.j==j).length;
   const moi=S.moi.includes(j),co=S.modes[j]=='humain'&&S.modes.every(m=>m=='humain')&&S.moi.length==1&&!moi?(S.co&&S.co[j]?'<span title="connecté" style="color:var(--ok)">●</span>':'<span title="hors ligne" style="color:var(--muted)">○</span>'):'';
-  const chips=S.decks[j].map(n=>`<span class="chip" data-n="${n}">${H((FIG[n]||{t:n}).t)}</span>`).join('');
-  return `<div class="joueur pj${j} ${(S.decideur===j&&!S.fini)?'actif':''}"><div class="nom"><span>${S.modes[j]=='bot'?'🤖':'🧑'} ${H(S.pseudos[j])}${moi&&S.moi.length==1?' (vous)':''} ${co}${S.premier===j?' <small title="premier à jouer">▶ commence</small>':''}</span><span>${S.dec[j]} décans</span></div>
+  const chips=S.decks[j].map(n=>`<span class="chip" data-n="${n}">${H(nomFig(n))}</span>`).join('');
+  return `<div class="joueur pj${j} ${(S.decideur===j&&!S.fini)?'actif':''}"><div class="nom"><span>${vintage?(j?'✕':'●'):S.modes[j]=='bot'?'🤖':'🧑'} ${H(S.pseudos[j])}${moi&&S.moi.length==1?' (vous)':''} ${co}${S.premier===j?' <small title="premier à jouer">▶ commence</small>':''}</span><span>${S.dec[j]} décans</span></div>
   <div class="stats"><span>${figs} figure(s)</span><span>${S.ouverts[j]} point(s) ouvert(s)</span><span>niveau +${S.niveaux[j]}</span></div><div class="chips">${chips}</div></div>`}).join('');
  $('joueurs').querySelectorAll('.chip').forEach(c=>brancherFigure(c,c.dataset.n));
  const A=$('actions');A.innerHTML='';
  const ZA=$('zoneAnnuler');ZA.innerHTML='';
  if(S.annulable&&!S.fini){const b=document.createElement('button');b.textContent='↶ Annuler mon dernier coup';b.title='Revient avant votre dernière action (et les réponses du bot qui ont suivi)';b.onclick=annuler;ZA.appendChild(b)}
- $('fin').style.display=S.fini?'flex':'none';
- if(S.fini){
+ $('fin').style.display=S.fini&&!S.enigme?'flex':'none';$('zoneEnigme').style.display='none';
+ if(S.fini&&!S.enigme){
   const gag=S.gagnant;
   $('finTxt').textContent=gag!==null?(S.abandon?`${nomJ(1-gag)} a abandonné — victoire de ${nomJ(gag)}`:`Victoire de ${nomJ(gag)}`):'Partie nulle';
   const B=$('finBtns');B.innerHTML='';
-  const a=document.createElement('a');a.className='bouton';a.textContent='Télécharger la partie';a.href='/api/partie?salle='+encodeURIComponent(SES.salle)+'&jeton='+encodeURIComponent(SES.jeton);a.download='partie.txt';B.appendChild(a);
+  const a=document.createElement('button');a.textContent='Télécharger la partie';a.onclick=telecharger;B.appendChild(a);
   if(enLigne()){const b=document.createElement('button');b.className='p';b.textContent='Revanche';b.onclick=revanche;B.appendChild(b)}
   const n=document.createElement('button');n.textContent='Nouvelle partie';n.onclick=ouvrirNouvelle;B.appendChild(n);
   $('bandeau').textContent='Partie terminée';$('aide').textContent='';}
- else{
-  const h=humainDecide(),d=S.decideur;
-  const attente=S.modes[d]=='bot'?'Le bot réfléchit…':`En attente de ${H(S.pseudos[d])}…`;
+ else if(!S.fini){
+  const h=aMoi(),d=S.decideur,bot=S.modes[d]=='bot';
+  const attente=S.enigme?'L\'adversaire joue…':bot?'Le bot joue…':`En attente de ${H(S.pseudos[d])}…`;
   $('bandeau').innerHTML=`<span class="pj${d}">${h?(S.moi.length==2?H(S.pseudos[d])+' — ':'')+H(S.titre):attente}</span>`;
-  $('aide').textContent=h?('Cases entourées en vert : coups possibles. Survolez un point pour voir sa figure.'+((S.kind=='poser'&&S.restes&&S.restes.length)?' Prochain point à replacer : '+(S.restes[0][0]?'fermé':'ouvert')+(S.restes[0][1]?', avec bouclier':'')+'.':'')):(S.modes[d]=='bot'?'':'Votre adversaire joue ; la page se met à jour toute seule.');
+  const der=S.journal[0];
+  $('aide').textContent=h&&S.kind=='debloquer'?'Cliquez sur des cases grises autour du plateau. Celles que vous ne choisissez pas disparaîtront ensuite.':h?('Cases entourées en vert : coups possibles. Survolez un point pour voir sa figure.'+((S.kind=='poser'&&S.restes&&S.restes.length)?' Prochain point à replacer : '+(S.restes[0][0]?'fermé':'ouvert')+(S.restes[0][1]?', avec bouclier':'')+'.':'')):bot?(der&&der[0]==d?'Il '+der[2]+'.':'Il réfléchit.'):'Votre adversaire joue ; la page se met à jour toute seule.';
   if(h){
    if(menu){$('aide').textContent='Plusieurs coups possibles sur cette case :';
-    menu.l.forEach(a=>{const b=document.createElement('button');b.textContent='Ouvrir le point de '+(a.pour<0?'neutre':nomJ(a.pour));b.onclick=()=>jouer(a.i);A.appendChild(b)});
-    const b=document.createElement('button');b.textContent='Annuler';b.onclick=()=>{menu=null;panneau()};A.appendChild(b);return}
-   if(cand){panneauCand();return}
-   const groupes={};
-   S.actions.forEach(a=>{if(a.cell===undefined)(groupes[a.t=='former'?a.nom:a.t+(a.fig??'')]??=[]).push(a)});
-   for(const n in groupes){const l=groupes[n];const b=document.createElement('button');
-    if(l[0].t=='former'){b.textContent=`${(FIG[n]||{t:n}).t} (${l.length})`;b.className='p';b.onclick=()=>{cacherBulle();cand=l;candNom=n;survol=l.length==1?l[0]:null;panneauCand();dessiner(false)};
-     b.onmouseenter=()=>{if(matchMedia('(hover:hover)').matches)montrerBulle(n,b)};b.onmouseleave=cacherBulle}
-    else{b.textContent={passer:'Passer / terminer',stop:'Arrêter',utiliser:'Utiliser le bouclier',garder:'Laisser faire',figure:'Figure n°'+l[0].fig,disloquer:'Disloquer la figure',pointille:'Garder la figure (pointillés)'}[l[0].t]||l[0].t;
-     b.onmouseenter=()=>{survol=l[0];dessiner(false)};b.onmouseleave=()=>{survol=null;dessiner(false)};b.onclick=()=>jouer(l[0].i)}
-    A.appendChild(b)}
+    menu.l.forEach(a=>bouton(A,'Ouvrir le point de '+(a.pour<0?'neutre':nomJ(a.pour)),()=>jouer(a.i)));
+    bouton(A,'Annuler',()=>{menu=null;panneau()})}
+   else if(baseChoix())panneauChoix(A);
+   else S.actions.filter(a=>a.cell===undefined).forEach(a=>bouton(A,{stop:S.kind=='bident'?'Ne rien faire':'Arrêter',utiliser:'Utiliser le bouclier',garder:'Laisser faire',disloquer:'Disloquer la figure',pointille:'Garder la figure (pointillés)'}[a.t]||a.t,()=>jouer(a.i)))
   }
  }
+ if(S.enigme)panneauEnigme(A);
  $('journal').innerHTML=S.journal.map(([p,t,l])=>`<div class="pj${p}">${H(S.pseudos[p])} · tour ${t} · ${H(l)}</div>`).join('');
- const pied=$('pied');pied.innerHTML='';
- if(S.pf)pied.innerHTML='<small class="note">Règle : le premier point du premier joueur est fermé d\'office.</small> ';
- if(enLigne()&&!S.fini){const b=document.createElement('button');b.textContent='Abandonner';b.onclick=async()=>{if(confirm('Abandonner la partie ?')){const r=await api('/api/abandon',{salle:SES.salle,jeton:SES.jeton});if(!r.erreur){S=r;dessiner()}}};pied.appendChild(b)}
- if(S.phase=='jeu'){const b=document.createElement('button');b.textContent='Quitter la salle';b.style.marginLeft='6px';b.onclick=()=>{if(S.fini||confirm('Quitter cette partie sur cet appareil ?')){stocker('perm_session',null);SES=null;S=null;dessiner()}};pied.appendChild(b)}
+ const pied=$('pied');pied.innerHTML='';if($('inviteReprise'))$('inviteReprise').remove();
+ if(S.presents.includes(false)){const d=document.createElement('div');d.className='etat';d.innerHTML='Pour continuer, votre ami doit rejoindre la salle <b>'+H(S.salle)+'</b> (bouton « Rejoindre une salle »).';pied.before(d);d.id='inviteReprise'}
+ if(S.pf&&!S.enigme)pied.innerHTML='<small class="note">Règle : le premier point du premier joueur est fermé d\'office.</small> ';
+ if(S.sauve&&!S.fini){const b=document.createElement('button');b.textContent='💾 Sauvegarder';b.title='Télécharge la partie en cours, pour la reprendre plus tard (accueil → Reprendre une partie)';b.onclick=telecharger;b.style.marginRight='6px';pied.appendChild(b)}
+ if(enLigne()&&!S.fini){const b=document.createElement('button');b.textContent='Abandonner';b.onclick=async()=>{if(confirm('Abandonner la partie ?')){const r=await action('/api/abandon');if(r&&!r.erreur)recevoir(r)}};pied.appendChild(b)}
+ if(S.phase=='jeu'){const b=document.createElement('button');b.textContent='Quitter la salle';b.style.marginLeft='6px';b.onclick=()=>{if(S.fini||confirm('Quitter cette partie sur cet appareil ?'))quitter()};pied.appendChild(b)}
 }
-function panneauCand(){const A=$('actions');A.innerHTML='';
- const f=FIG[candNom]||{t:candNom,cout:'',effet:''};
- $('aide').textContent=`${f.t} — ${f.effet}`;
- $('bandeau').textContent=cand.length==1?`Confirmer ${f.t} ?`:`${f.t} : cliquez sur les cases voulues (${cand.length} placements)`;
- const r=document.createElement('button');r.textContent='← Retour';r.onclick=()=>{cand=null;survol=null;dessiner()};A.appendChild(r);
- if(cand.length==1){const b=document.createElement('button');b.textContent='Confirmer';b.className='p';b.onclick=()=>jouer(cand[0].i);A.appendChild(b)}
- else cand.slice(0,24).forEach((a,k)=>{const b=document.createElement('button');b.textContent='#'+(k+1);
-  b.onmouseenter=()=>{survol=a;dessiner(false)};b.onclick=()=>jouer(a.i);A.appendChild(b)})}
-function filtrer(c){const l=cand.filter(a=>a.cases.includes(c));if(l.length){cand=l;survol=l.length==1?l[0]:null}panneauCand();dessiner(false)}
-document.addEventListener('keydown',e=>{if(e.key=='Escape'&&cand){cand=null;survol=null;dessiner()}});
-async function annuler(){if(occupe)return;const r=await api('/api/annuler',{salle:SES.salle,jeton:SES.jeton});if(r.erreur){alert(r.erreur);return}S=r;cand=null;survol=null;menu=null;dessiner()}
-async function revanche(){const r=await api('/api/revanche',{salle:SES.salle,jeton:SES.jeton});if(r.erreur)alert(r.erreur);else{S=r;pret_modif=false;dessiner()}}
+function bouton(A,t,fn,cls='',act=null){const b=document.createElement('button');b.textContent=t;b.className=cls;b.onclick=()=>{cacherBulle();fn()};
+ if(act){b.onmouseenter=()=>{survol=act;dessiner(false)};b.onmouseleave=()=>{survol=null;dessiner(false)}}A.appendChild(b);return b}
+function panneauChoix(A){
+ const l=listeChoix(),p=propose(l),pleins=complets(l),noms=[...new Set(l.map(a=>a.nom))],retour=()=>bouton(A,'← Retour',()=>{viderChoix();dessiner()});
+ if(cibleFigure()){
+  $('aide').textContent=sel.length?'Ce point appartient à plusieurs figures : cliquez sur un autre point de celle que vous voulez.':'Cliquez directement sur la figure : sur son trait, ou sur un de ses points.';
+  if(sel.length){retour();l.forEach(a=>{const f=S.figs.find(x=>x.id==a.fig);bouton(A,nomFig(f.nom),()=>jouer(a.i),'',a)})}
+  return}
+ const passer=S.actions.find(a=>a.t=='passer');
+ if(!sel.length&&!candNom){
+  $('aide').textContent=l.length?'Cliquez sur les points à relier, ou choisissez d\'abord une figure :':'Aucune figure possible pour l\'instant.';
+  noms.forEach(n=>{const b=bouton(A,nomFig(n),()=>{candNom=n;dessiner()},'p');b.onmouseenter=()=>{if(matchMedia('(hover:hover)').matches)montrerBulle(n,b)};b.onmouseleave=cacherBulle});
+  if(passer)bouton(A,'Passer / terminer',()=>jouer(passer.i));return}
+ retour();
+ if(p){const f=FIG[p.nom]||{t:p.nom,effet:''};$('bandeau').textContent=`Former ${f.t} ?`;
+  $('aide').textContent=`${f.effet}${l.length>1?' (Ou cliquez sur d\'autres points pour une autre figure.)':''}`;bouton(A,'Confirmer : '+f.t,()=>jouer(p.i),'p');return}
+ if(pleins.length>1){const v=new Set(pleins.map(a=>a.nom)).size<pleins.length;$('bandeau').textContent='Ces points forment plusieurs figures';
+  $('aide').textContent=v?'Cliquez sur la case qui les distingue, ou choisissez (survolez pour voir) :':'Laquelle voulez-vous former ?';
+  const nb={};pleins.forEach(a=>{nb[a.nom]=(nb[a.nom]||0)+1;const tot=pleins.filter(x=>x.nom==a.nom).length;
+   const detail=tot>1?(a.cible!==null&&a.cible!==undefined?' en visant '+etiq(a.cible):' (sens '+nb[a.nom]+')'):'';bouton(A,nomFig(a.nom)+detail,()=>jouer(a.i),'p',a)});return}
+ $('bandeau').textContent=candNom?`${nomFig(candNom)} : cliquez sur ses points`:'Cliquez sur les autres points à relier';
+ $('aide').textContent=noms.length>1?'Figures possibles avec ces points :':(FIG[noms[0]]||{effet:''}).effet;
+ if(noms.length>1)noms.forEach(n=>bouton(A,nomFig(n),()=>{candNom=n;dessiner()}))}
+document.addEventListener('keydown',e=>{if(!S||S.phase!='jeu'||document.querySelector('dialog[open]')||!baseChoix())return;
+ if(e.key=='Escape'&&(sel.length||candNom)){viderChoix();dessiner()}
+ if(e.key=='Enter'&&e.target.tagName!='BUTTON'){const p=propose(listeChoix());if(p)jouer(p.i)}});
+async function annuler(){if(occupe)return;const r=await action('/api/annuler');if(!r)return;if(r.erreur){alert(r.erreur);return}recevoir(r,true)}
+async function revanche(){const r=await action('/api/revanche');if(!r)return;if(r.erreur)alert(r.erreur);else{pret_modif=false;recevoir(r)}}
+
+/* ============ Méga tirage ============ */
+function dessinerTirage(){const L=$('tirage'),moi=S.moi,tour=S.a_qui,h=moi.includes(tour),bot=S.modes[tour]=='bot';
+ const deck=j=>S.cartes.filter((c,i)=>S.pris[i]===j);
+ const mien=deck(tour);
+ let suite=1;while(S.ordre[S.k+suite]===tour)suite++;
+ L.innerHTML=`<h2>🎴 Méga tirage</h2><div class="etat">Choisissez à tour de rôle ${S.n} figures chacun. Il y a deux angles, pour que personne n'en soit privé. ${H(S.pseudos[S.premier])} jouera en premier ; l'autre choisit donc d'abord.</div>
+ <div class="ordre">${S.ordre.map((j,i)=>`<i class="pj${j}${i==S.k?' ici':i<S.k?' fait':''}">${j+1}</i>`).join('')}</div>
+ <div id="qui" class="pj${tour}">${h?(moi.length==2?H(S.pseudos[tour])+' : à vous de choisir':'À vous de choisir')+(suite>1?' (encore '+suite+' de suite)':''):(bot?'Le bot choisit…':H(S.pseudos[tour])+' choisit…')}</div>
+ <div class="mains">${[0,1].map(j=>`<div class="joueur pj${j}${j==tour?' actif':''}"><div class="nom"><span>${H(S.pseudos[j])}${moi.length==1&&moi[0]==j?' (vous)':''}</span><span>${deck(j).length}/${S.n}</span></div><div class="chips">${deck(j).map(n=>`<span class="chip" data-n="${n}">${H(nomFig(n))}</span>`).join('')||'<small class="note">aucune figure</small>'}</div></div>`).join('')}</div>
+ <div class="cartes">${S.cartes.map((c,i)=>{const p=S.pris[i],non=p!==null||!h||mien.includes(c);
+  return `<button class="cf${p!==null?' pris pj'+p:''}" data-i="${i}" data-n="${c}" ${non?'disabled':''}><span class="im">${FORMES[c]?formeSVG(FORMES[c],18,p===null?'var(--j'+tour+')':'currentColor'):''}</span><b>${H(nomFig(c))}</b><span class="info" title="Voir la figure">ⓘ</span></button>`}).join('')}</div>
+ <div style="text-align:right;margin-top:10px"><button id="bQuitterT">Quitter</button></div>`;
+ L.querySelectorAll('.chip').forEach(c=>brancherFigure(c,c.dataset.n));
+ L.querySelectorAll('.cf').forEach(b=>{const n=b.dataset.n;
+  b.querySelector('.info').onclick=e=>{e.stopPropagation();cacherBulle();ouvrirAide(n)};
+  b.onmouseenter=()=>{if(matchMedia('(hover:hover)').matches)montrerBulle(n,b)};b.onmouseleave=cacherBulle;
+  b.onclick=async()=>{if(occupe)return;cacherBulle();const r=await action('/api/tirer',{carte:b.dataset.i});if(r&&!r.erreur)recevoir(r);else if(r)alert(r.erreur)}});
+ $('bQuitterT').onclick=()=>{if(confirm('Quitter ce tirage ?'))quitter()}}
+
+/* ============ Casse-têtes ============ */
+let ENIGMES=[];
+const resolus=()=>{try{return JSON.parse(lire('perm_enigmes')||'[]')}catch(e){return []}};
+const NIV=['','Facile','Moyen','Difficile'],BUT={gagner:'Gagnez ce tour',survivre:'Survivez'};
+async function ouvrirEnigmes(){if(!ENIGMES.length){try{ENIGMES=await reseau('/api/enigmes')}catch(e){try{ENIGMES=await local('/api/enigmes')}catch(x){}}}
+ const ok=resolus();
+ $('listeEnigmes').innerHTML=!ENIGMES.length?'<p>Impossible de charger les casse-têtes pour l\'instant.</p>':[1,2,3].map(n=>{const l=ENIGMES.filter(e=>e.niveau==n);return l.length?`<h4>${NIV[n]} <small class="note">${l.filter(e=>ok.includes(e.titre)).length}/${l.length} résolus</small></h4><div class="enigmes">${l.map(e=>`<button type="button" data-id="${e.id}" class="${ok.includes(e.titre)?'ok':''}"><b>${ok.includes(e.titre)?'✓ ':''}${H(e.titre)}</b><small>${BUT[e.but]} · ${e.deck.map(nomFig).map(H).join(', ')}</small></button>`).join('')}</div>`:''}).join('');
+ $('listeEnigmes').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('dlgEnigmes').close();jouerEnigme(+b.dataset.id)});
+ if(!$('dlgEnigmes').open)$('dlgEnigmes').showModal()}
+async function jouerEnigme(id,solution){
+ const dedans=S&&S.enigme&&SES;
+ if(!dedans&&S&&S.phase=='jeu'&&!S.fini&&!confirm('Quitter la partie en cours pour un casse-tête ?'))return;
+ const u=solution===undefined?'/api/enigme':'/api/solution',p={id,k:solution||0,nom:lire('perm_pseudo')||'',...(dedans?SES:{})};
+ if(!dedans)LOCAL=false;
+ indiceVu=solution===undefined?false:indiceVu;
+ let r=await api(u,p);if(r.panne){try{r=await local(u,p);LOCAL=!r.erreur;if(LOCAL)etatReseau('Hors connexion : les casse-têtes marchent quand même.','bas')}catch(e){}}
+ if(r.erreur){alert(r.erreur);return}
+ if(r.jeton)adopter(r);else recevoir(r)}
+let indiceVu=false;
+function panneauEnigme(A){const e=S.enigme,st=e.statut,i=ENIGMES.findIndex(x=>x.id==e.id),suiv=ENIGMES[i+1];
+ if(st=='reussi'){const l=resolus();if(!l.includes(e.titre)){l.push(e.titre);stocker('perm_enigmes',JSON.stringify(l))}}
+ const consigne=e.but=='gagner'?'Formez votre carré pendant ce tour.':'L\'adversaire menace de gagner à son prochain tour (il posera un point, et il a ses figures). Jouez votre tour pour l\'en empêcher.';
+ const txt={encours:'',riposte:'Raté : voici comment l\'adversaire gagne…',reussi:e.but=='gagner'?'Bravo, le carré est à vous !':'Bravo, l\'adversaire ne peut plus gagner au prochain tour !',
+  rate:e.but=='gagner'?'Le tour est passé sans carré.':'L\'adversaire a gagné.',demo:'Solution en cours…',demofinie:e.but=='gagner'?'Et voilà : le carré est formé.':'Et voilà : l\'adversaire ne peut plus gagner.'}[st];
+ $('zoneEnigme').style.display='block';
+ $('zoneEnigme').innerHTML=`<b>🧩 ${H(e.titre)}</b> <small class="note">${NIV[e.niveau]} · ${e.solutions==1?'une seule combinaison de figures':e.solutions+' combinaisons de figures'}</small><div>${consigne}</div>${indiceVu?`<div><b>Indice :</b> ${e.indice.map(n=>H(nomFig(n))).join(', puis ')}.</div>`:''}<div id="btnEnigme" class="btnsE"></div>`;
+ const B=$('btnEnigme'),en=st=='encours';
+ if(en&&!indiceVu)bouton(B,'💡 Indice',()=>{indiceVu=true;panneau()});
+ if(!en||S.coups)bouton(B,'↺ Recommencer',()=>jouerEnigme(e.id),st=='rate'?'p':'');
+ if(st!='riposte')for(let k=0;k<e.solutions;k++)bouton(B,e.solutions>1?'Solution '+(k+1):'Voir la solution',()=>jouerEnigme(e.id,k));
+ if(suiv)bouton(B,'Suivant →',()=>jouerEnigme(suiv.id),st=='reussi'?'p':'');
+ bouton(B,'Tous les casse-têtes',ouvrirEnigmes);
+ if(!en){$('bandeau').textContent=txt;const d=S.journal[0];$('aide').textContent=(st=='demo'||st=='riposte')&&d?S.pseudos[d[0]]+' '+d[2]+'.':'';A.innerHTML=''}}
+
+/* ============ Decks équilibrés ============ */
+let DECKS=null,equiAmi=false;
+async function decksEquilibres(){if(!DECKS){try{DECKS=await reseau('/api/decks')}catch(e){try{DECKS=await local('/api/decks')}catch(x){alert('Impossible de charger les decks.');return}}}
+ const l=DECKS[+$('nivDeck').value-1],a=Math.floor(Math.random()*l.length),b=(a+1+Math.floor(Math.random()*(l.length-1)))%l.length;
+ equiAmi=$('adv').value=='ami';$('nbFig').value=5;$('nbFig1').value=5;majFormulaire();P0.set(l[a]);P1.set(l[b])}
 
 /* ============ Salle d'attente ============ */
 let PL=null;
 function dessinerLobby(){
  const L=$('lobby'),moi=S.moi.length==1?S.moi[0]:null;
  const lien=location.origin+location.pathname+'#'+S.salle;
- const vide=S.presents.some(p=>!p);
+ const vide=S.presents.some(p=>!p),auto=S.tirage_n?'Méga tirage : dès que votre ami arrive, vous choisirez vos figures à tour de rôle.':moi!==null&&S.decks_choisis[1-moi]&&vide?'Decks équilibrés déjà choisis : la partie commence dès que votre ami arrive.':'';
  let h=`<h2>Salle <span class="code">${H(S.salle)}</span></h2>`;
  if(vide)h+=`<div>Donnez ce code à votre ami, ou envoyez-lui le lien :</div><div class="invite"><code id="lienInv">${H(lien)}</code><button id="bCopier">Copier le lien</button></div>`;
  else h+=`<div>Tout le monde est là : choisissez votre deck, puis cliquez sur « Je suis prêt ».</div>`;
@@ -554,7 +893,8 @@ function dessinerLobby(){
   return `<div class="siege pj${j}"><b>Joueur ${j+1}${j==moi?' (vous)':''} — ${pr?H(S.pseudos[j]):'<i>en attente d\'un joueur…</i>'}</b><span class="etat ${rd?'ok':''}">${!pr?'':(rd?'✓ prêt':'choisit son deck…')} ${pr&&j!=moi&&S.co&&S.co[j]?'<span style="color:var(--ok)">● connecté</span>':''}</span></div>`}).join('');
  if(S.niv0&&(S.niv0[0]||S.niv0[1]))h+=`<div class="etat">Niveaux de départ : joueur 1 → ${S.niv0[0]} · joueur 2 → ${S.niv0[1]}</div>`;
  h+=`<div class="etat" style="margin:6px 0">Plateau ${S.taille}×${S.taille} · ${S.pf?'le premier point du premier joueur est fermé d\'office':'sans règle du premier point fermé'}</div>`;
- if(moi!==null&&(!S.prets[moi]||pret_modif)){
+ if(auto)h+=`<div class="etat ok" style="margin:8px 0">${auto}</div>`;
+ else if(moi!==null&&(!S.prets[moi]||pret_modif)){
   h+=`<div class="ligne"><label>Figures dans votre deck <input type="number" id="nbFigL" value="${((S.decks_choisis&&S.decks_choisis[moi])||EQ).length}" min="1" max="30" style="width:64px"></label><small class="note">(5 par défaut)</small></div><b>Votre deck</b> <small class="note">— survolez ou touchez ⓘ pour voir la figure</small><div class="deck" id="dLobby"></div>
   <div class="ligne"><span>Ma couleur <span class="pal" id="palL"></span></span></div>
   <div class="ligne"><button id="bTousL" type="button">Pas de deck</button><button id="bAlL">Au hasard</button><button class="p" id="bPret">Je suis prêt</button></div>`}
@@ -562,16 +902,16 @@ function dessinerLobby(){
  h+=`<div style="margin-top:10px"><small class="note">Les coups de la partie sont enregistrés pour entraîner le bot.</small> <button id="bQuitter" style="float:right">Quitter</button></div>`;
  L.innerHTML=h;
  if($('bCopier'))$('bCopier').onclick=async()=>{try{await navigator.clipboard.writeText(lien);$('bCopier').textContent='Lien copié ✓'}catch(e){prompt('Copiez ce lien :',lien)}};
- if($('bQuitter'))$('bQuitter').onclick=()=>{stocker('perm_session',null);SES=null;S=null;dessiner()};
+ if($('bQuitter'))$('bQuitter').onclick=quitter;
  if($('bModif'))$('bModif').onclick=()=>{pret_modif=true;dessinerLobby()};
  if($('palL')){PCL=fabPalette($('palL'),S.coul?S.coul[moi]:0,v=>{const c=(S.coul||[0,1]).slice();if(c[1-moi]==v)return;c[moi]=v;appliquerCouleurs(c)})}
  if($('dLobby')){PL=fabriquerPicker($('dLobby'),()=>Math.min(NMAX(),Math.max(1,parseInt($('nbFigL').value)||5)));$('nbFigL').oninput=()=>PL.trim();
   PL.set((S.decks_choisis&&S.decks_choisis[moi])||EQ);
   $('bTousL').onclick=()=>{$('nbFigL').value=NMAX();PL.set(S0.noms)};$('bAlL').onclick=()=>PL.set([...S0.noms].sort(()=>Math.random()-.5).slice(0,5));
   $('bPret').onclick=async()=>{const d=PL.get(),n=Math.min(NMAX(),Math.max(1,parseInt($('nbFigL').value)||5));if(d.length!=n){alert('Choisissez exactement '+n+' figure(s).');return}
-   const r=await api('/api/pret',{salle:SES.salle,jeton:SES.jeton,deck:d.join(','),coul:PCL?PCL.get():''});if(r.erreur)alert(r.erreur);else{S=r;pret_modif=false;dessiner()}}}
+   const r=await api('/api/pret',{salle:SES.salle,jeton:SES.jeton,deck:d.join(','),coul:PCL?PCL.get():''});if(r.erreur)alert(r.erreur);else{pret_modif=false;recevoir(r)}}}
 }
 /* ============ Légende ============ */
-$('legende').innerHTML='<span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="var(--j0)" stroke="var(--j0)" stroke-width="2"/></svg> point fermé</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="var(--panel)" stroke="var(--j0)" stroke-width="2"/></svg> point ouvert</span><span><svg viewBox="0 0 20 20"><circle cx="4" cy="16" r="3" fill="var(--j1)"/><circle cx="16" cy="4" r="3" fill="var(--j1)"/><line x1="4" y1="16" x2="16" y2="4" stroke="var(--j1)" stroke-width="2.5"/></svg> trait = figure formée</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--j0)" stroke-dasharray="2 2"/></svg> bouclier</span><span><svg viewBox="0 0 20 20"><rect x="4" y="4" width="10" height="10" fill="none" stroke="var(--j1)" stroke-width="2"/></svg> réservation (pleine = en ligne)</span><span>hachuré : case creuse</span><span style="color:#b38a00">cadre jaune : dernier tour adverse</span><span><svg viewBox="0 0 20 20"><line x1="3" y1="10" x2="17" y2="10" stroke="var(--j0)" stroke-width="6" stroke-linecap="round"/><line x1="3" y1="8.5" x2="17" y2="8.5" stroke="#fff" stroke-opacity=".45" stroke-width="1.6"/></svg> trait épais = figure permanente</span><span><svg viewBox="0 0 20 20"><line x1="3" y1="10" x2="17" y2="10" stroke="var(--j0)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 5"/></svg> pointillés = figure gardée malgré l\'ouverture</span>';
+function dessinerLegende(){$('legende').innerHTML=vintage?'<span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#1d1b1a"/></svg> joueur 1</span><span><svg viewBox="0 0 20 20"><path d="M5 5L15 15M15 5L5 15" stroke="#23408e" stroke-width="2.4" stroke-linecap="round"/></svg> joueur 2</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="#1d1b1a"/><path d="M2 11.5L18 8.5" stroke="#5b5852" stroke-width="2"/></svg> rayé ou relié = point fermé</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="11" r="7.5" fill="none" stroke="#5b5852" stroke-width="1.5"/><circle cx="10" cy="3.5" r="2.4" fill="#1d1b1a"/></svg> réservation (double rond = définitive)</span><span><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" fill="none" stroke="#5b5852" stroke-width="1.6"/><circle cx="10" cy="10" r="4" fill="#1d1b1a"/></svg> bouclier</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="none" stroke="#5b5852" stroke-width="1.7"/></svg> petit cercle = point neutre</span><span>figure entourée = permanente</span><span>pointillés = figure gardée malgré l\'ouverture</span><span>hachuré : case creuse</span><span>surligné : dernier tour adverse</span>':'<span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="var(--j0)" stroke="var(--j0)" stroke-width="2"/></svg> point fermé</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="var(--panel)" stroke="var(--j0)" stroke-width="2"/></svg> point ouvert</span><span><svg viewBox="0 0 20 20"><circle cx="4" cy="16" r="3" fill="var(--j1)"/><circle cx="16" cy="4" r="3" fill="var(--j1)"/><line x1="4" y1="16" x2="16" y2="4" stroke="var(--j1)" stroke-width="2.5"/></svg> trait = figure formée</span><span><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--j0)" stroke-dasharray="2 2"/></svg> bouclier</span><span><svg viewBox="0 0 20 20"><rect x="4" y="4" width="10" height="10" fill="none" stroke="var(--j1)" stroke-width="2"/></svg> réservation (pleine = en ligne)</span><span>hachuré : case creuse</span><span style="color:#b38a00">cadre jaune : dernier tour adverse</span><span><svg viewBox="0 0 20 20"><line x1="3" y1="10" x2="17" y2="10" stroke="var(--j0)" stroke-width="6" stroke-linecap="round"/><line x1="3" y1="8.5" x2="17" y2="8.5" stroke="#fff" stroke-opacity=".45" stroke-width="1.6"/></svg> trait épais = figure permanente</span><span><svg viewBox="0 0 20 20"><line x1="3" y1="10" x2="17" y2="10" stroke="var(--j0)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 5"/></svg> pointillés = figure gardée malgré l\'ouverture</span>'}
 init();
 </script></body></html>

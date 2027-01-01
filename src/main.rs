@@ -1,9 +1,14 @@
 mod apprendre;
 mod bot;
+mod casse;
+mod decks;
 mod gabarits;
+#[cfg(not(target_arch = "wasm32"))]
+mod http;
 mod jeu;
 mod partie;
 mod serveur;
+mod temps;
 mod tournoi;
 use jeu::*;
 use std::time::Instant;
@@ -118,6 +123,37 @@ fn bench(n: usize) {
     println!("{} parties aléatoires en {:.2} s ({:.1} ms par partie, {:.0} coups/s) ; victoires {} nulles {}", n, s, s * 1000.0 / n as f64, coups as f64 / s, vict, nul);
 }
 
+/// Dans le navigateur : la page écrit sa demande dans le tampon, appelle `perm_api`, puis lit la réponse.
+#[cfg(target_arch = "wasm32")]
+mod navigateur {
+    use std::sync::{Mutex, OnceLock};
+    static TAMPON: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+    static CTX: OnceLock<crate::serveur::Contexte> = OnceLock::new();
+    #[no_mangle]
+    pub extern "C" fn perm_reserver(n: usize) -> *mut u8 {
+        let mut t = TAMPON.lock().unwrap();
+        t.clear();
+        t.resize(n, 0);
+        t.as_mut_ptr()
+    }
+    #[no_mangle]
+    pub extern "C" fn perm_api() -> usize {
+        let t = String::from_utf8_lossy(&TAMPON.lock().unwrap()).to_string();
+        let r = crate::serveur::demande_locale(CTX.get_or_init(crate::serveur::Contexte::local), &t);
+        let mut t = TAMPON.lock().unwrap();
+        *t = r.into_bytes();
+        t.len()
+    }
+    #[no_mangle]
+    pub extern "C" fn perm_reponse() -> *const u8 {
+        TAMPON.lock().unwrap().as_ptr()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     // en cas de plantage, on garde la fenêtre ouverte pour lire le message
     std::panic::set_hook(Box::new(|info| {
@@ -131,7 +167,7 @@ fn main() {
         Some("serveur") => {
             // perm serveur [port] [reseau]   (reseau : autorise aussi les autres appareils du Wi-Fi)
             let port = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8000);
-            serveur::lancer(port, args.iter().any(|a| a == "reseau"));
+            http::lancer(port, args.iter().any(|a| a == "reseau"));
         }
         Some("importer") => serveur::importer(args.get(2).map(|s| s.as_str()).unwrap_or("toutes-les-parties.txt"), args.get(3).map(|s| s.as_str()).unwrap_or("parties")),
         Some("poids") => bot::ecrire_poids(args.get(2).map(|s| s.as_str()).unwrap_or("poids_defaut.txt"), &bot::poids_defaut()),
@@ -167,7 +203,19 @@ fn main() {
             let prof = args.get(5).map(|s| s.parse().unwrap()).unwrap_or(1);
             tournoi::fabriquer(args[2].parse().unwrap(), &args[3], w, prof, args.get(6).map(|s| s == "h").unwrap_or(false));
         }
-        None => serveur::lancer(8000, false), // double-clic : on lance directement l'interface
+        Some("enigmes") => {
+            // perm enigmes gagner|survivre secondes graine   (cherche de nouveaux casse-têtes)
+            let but = if args[2] == "gagner" { casse::But::Gagner } else { casse::But::Survivre };
+            casse::generer(but, args[3].parse().unwrap(), args.get(4).map(|s| s.parse().unwrap()).unwrap_or(1), args.get(5).map(|s| s.parse().unwrap()).unwrap_or(30_000));
+        }
+        Some("mesurer") => {
+            // perm mesurer n sortie [graine] [fichier_de_decks|-] [prof]   (force des decks)
+            let decks = args.get(5).filter(|x| x.as_str() != "-").map(|f| {
+                std::fs::read_to_string(f).unwrap().lines().filter(|l| !l.trim().is_empty()).map(|l| l.trim().split(',').map(nom_vers_id).collect()).collect()
+            });
+            tournoi::mesurer(args[2].parse().unwrap(), &args[3], args.get(4).map(|s| s.parse().unwrap()).unwrap_or(1), decks, args.get(6).map(|s| s.parse().unwrap()).unwrap_or(1));
+        }
+        None => http::lancer(8000, false), // double-clic : on lance directement l'interface
         _ => println!("usage : perm serveur [port] [reseau] | perm importer fichier [dossier] | perm bench [n] | perm match A B n | perm apprendre dossier | perm verifier fichier"),
     }
 }

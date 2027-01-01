@@ -6,17 +6,30 @@ use crate::partie::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-pub const DECKS: [[&str; 5]; 6] = [
+pub const DECKS: [[&str; 5]; 8] = [
     ["angle", "ligne", "resa_fig", "zigzag", "sacrifice_ouv"],
     ["angle", "ouverture", "remplacement", "bouclier", "niveau"],
     ["ligne", "spirale", "destruction2", "trois_points", "resa_fig"],
     ["angle", "zigzag", "sacrifice5", "rase", "destruction_o"],
     ["angle", "ligne", "neutre", "resa_fig", "niveau"],
     ["angle", "zigzag", "remplacement", "resa_fig", "trois_points"],
+    ["angle", "diagonale", "spirale", "rase", "resa_fig"],
+    ["bident", "ouverture_fig", "ligne", "ascension", "angle"],
 ];
 
+/// Les premiers decks sont fixes, les suivants tirés au sort (toujours le même pour un numéro donné).
 pub fn deck(i: usize) -> Vec<u8> {
-    DECKS[i % DECKS.len()].iter().map(|n| id_figure(n).unwrap()).collect()
+    if i < DECKS.len() {
+        return DECKS[i].iter().map(|n| id_figure(n).unwrap()).collect();
+    }
+    let mut tous: Vec<u8> = (0..crate::gabarits::NOMS.len() as u8).collect();
+    let mut r = Alea::new(i as u64 + 77);
+    for _ in 0..5 {
+        r.next();
+    }
+    r.melanger(&mut tous);
+    tous.truncate(5);
+    tous
 }
 
 /// Réglages d'un bot : « poids:fichier|- ; prof ; options » (voir `fabriquer_bot`).
@@ -28,13 +41,14 @@ pub struct Reglage {
     pub k_poser: Option<usize>,
     pub max_formes: Option<usize>,
     pub k_sous: Option<usize>,
+    pub ancien: bool,
 }
 
 impl Reglage {
     pub fn nouveau(w: Vec<f64>, prof: u32) -> Reglage {
-        Reglage { w, prof, sous_rech: false, k_poser: None, max_formes: None, k_sous: None }
+        Reglage { w, prof, sous_rech: false, k_poser: None, max_formes: None, k_sous: None, ancien: false }
     }
-    /// options de la forme "sr=1,kp=6,mf=200,ks=8"
+    /// options de la forme "sr=1,kp=6,mf=200,ks=8,ancien=1" (ancien : stratégie d'avant le 31 décembre 2026)
     pub fn options(mut self, s: &str) -> Reglage {
         for kv in s.split(',').filter(|x| !x.is_empty()) {
             if let Some((k, v)) = kv.split_once('=') {
@@ -43,6 +57,7 @@ impl Reglage {
                     "kp" => self.k_poser = v.parse().ok(),
                     "mf" => self.max_formes = v.parse().ok(),
                     "ks" => self.k_sous = v.parse().ok(),
+                    "ancien" => self.ancien = v == "1",
                     _ => eprintln!("option inconnue : {}", k),
                 }
             }
@@ -61,6 +76,9 @@ impl Reglage {
         if let Some(k) = self.k_sous {
             b.k_sous = k;
         }
+        if self.ancien {
+            b = b.ancien();
+        }
         b
     }
 }
@@ -74,16 +92,28 @@ pub struct Issue {
 /// Joue une partie ; enregistre si `journal` est fourni.
 pub fn jouer(a: &mut Bot, b: &mut Bot, deck_i: usize, premier: u8, tours_max: i32, journal: Option<&mut String>, humain: bool) -> Issue {
     let d = deck(deck_i);
+    jouer_decks(a, b, [d.clone(), d], deck_i, premier, tours_max, journal, humain)
+}
+
+/// Comme `jouer`, avec un deck par joueur.
+pub fn jouer_decks(a: &mut Bot, b: &mut Bot, d: [Vec<u8>; 2], deck_i: usize, premier: u8, tours_max: i32, journal: Option<&mut String>, humain: bool) -> Issue {
     let mut r = Regles::default();
     r.tours_max = Some(tours_max);
-    let mut j = Jeu::new(vec![d.clone(), d.clone()], 12, 12, r, premier);
+    let mut j = Jeu::new(d.to_vec(), 12, 12, r, premier);
     let mut log = journal;
     if let Some(l) = log.as_deref_mut() {
-        l.push_str(&entete(12, 12, premier, &[d.clone(), d.clone()], &["bot", "bot"], true, true, true, &[0, 0]));
+        l.push_str(&entete(12, 12, premier, &d, &["bot", "bot"], true, true, VERSION, &[0, 0]));
     }
+    // premier point de chacun au hasard : sinon les bots rejouent toujours les mêmes parties
+    let mut hasard = Alea::new(deck_i as u64 * 31 + 7);
+    let mut poses = [false; 2];
     while !j.fini() {
         let p = j.decideur().unwrap();
-        let act = if p == 0 { a.choisir(&j) } else { b.choisir(&j) };
+        let acts = if poses[p as usize] { vec![] } else { j.actions_legales() };
+        let act = if !acts.is_empty() && matches!(acts[0], Action::Poser(_)) {
+            poses[p as usize] = true;
+            acts[hasard.below(acts.len())].clone()
+        } else if p == 0 { a.choisir(&j) } else { b.choisir(&j) };
         if let Some(l) = log.as_deref_mut() {
             l.push_str(&format!("C {} {} {}\n", p, if humain { "h" } else { "b" }, j.texte_action(&act)));
         }
@@ -234,4 +264,41 @@ pub fn fabriquer(n: usize, dossier: &str, w: Vec<f64>, prof: u32, humain: bool) 
         std::fs::write(format!("{}/auto-{:04}.txt", dossier, i), l).unwrap();
         println!("partie {} : {:?} en {} tours", i, o.gagnant, o.tours);
     }
+}
+
+/// Mesure la force des decks : des bots de même niveau s'affrontent avec des decks différents.
+/// `decks` : un deck par ligne (sinon, decks tirés au sort). Une ligne par partie : deckA deckB score_de_A.
+pub fn mesurer(n: usize, sortie: &str, graine: u64, decks: Option<Vec<Vec<u8>>>, prof: u32) {
+    use std::io::Write;
+    let nb_fils = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(2).min(16);
+    let f = Mutex::new(std::fs::OpenOptions::new().append(true).create(true).open(sortie).unwrap());
+    let compteur = AtomicUsize::new(0);
+    let reg = Reglage::nouveau(poids_defaut(), prof);
+    let txt = |d: &[u8]| d.iter().map(|&i| crate::gabarits::NOMS[i as usize]).collect::<Vec<_>>().join(",");
+    std::thread::scope(|s| {
+        for _ in 0..nb_fils {
+            s.spawn(|| loop {
+                let i = compteur.fetch_add(1, Ordering::SeqCst);
+                if i >= n {
+                    break;
+                }
+                let mut r = Alea::new(graine.wrapping_mul(1_000_003) + i as u64 * 7919 + 13);
+                for _ in 0..8 {
+                    r.next();
+                }
+                let (da, db) = match &decks {
+                    Some(l) => {
+                        let a = r.below(l.len());
+                        let b = (a + 1 + r.below(l.len() - 1)) % l.len();
+                        (l[a].clone(), l[b].clone())
+                    }
+                    None => (deck(r.below(1 << 30) + 100), deck(r.below(1 << 30) + 100)),
+                };
+                let (mut ba, mut bb) = (reg.bot(r.next()), reg.bot(r.next()));
+                let o = jouer_decks(&mut ba, &mut bb, [da.clone(), db.clone()], r.below(1 << 30), (i % 2) as u8, 60, None, false);
+                let l = format!("{} {} {:.4} {}\n", txt(&da), txt(&db), score_a(&o, 0, 60), o.gagnant.map(|g| g as i32).unwrap_or(-1));
+                let _ = f.lock().unwrap().write_all(l.as_bytes());
+            });
+        }
+    });
 }

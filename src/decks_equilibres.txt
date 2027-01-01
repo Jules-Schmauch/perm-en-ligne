@@ -1,0 +1,40 @@
+# 1 correct
+angle,bouclier,neutre,chevron,bident
+ouverture,sacrifice5,destruction_o,destruction2,diagonale
+remplacement,destruction_o,destruction2,ligne,spirale
+destruction_o,rase,trois_points,ligne,diagonale
+angle,zigzag,niveau,sacrifice5,destruction2
+angle,remplacement,bord,destruction2,neutre
+ouverture,bord,rase,spirale,chevron
+ouverture,remplacement,bord,neutre,diagonale
+remplacement,sacrifice5,destruction_o,trois_points,neutre
+angle,zigzag,bord,destruction_o,ligne
+zigzag,bouclier,rase,destruction2,ligne
+ouverture,rase,trois_points,chevron,diagonale
+ouverture,destruction2,spirale,neutre,bident
+remplacement,sacrifice5,rase,ligne,bident
+bord,trois_points,ligne,chevron,diagonale
+zigzag,resa_fig,niveau,trois_points,bident
+# 2 bon
+angle,remplacement,ligne,neutre,chevron
+resa_fig,bouclier,trois_points,neutre,ouverture_fig
+resa_fig,bord,bouclier,destruction2,neutre
+angle,destruction_o,spirale,neutre,diagonale
+resa_fig,sacrifice5,neutre,croix,ouverture_fig
+ouverture,remplacement,ligne,neutre,diagonale
+ouverture,destruction2,ligne,neutre,chevron
+resa_fig,trois_points,neutre,croix,bident
+angle,ouverture,sacrifice5,rase,diagonale
+# 3 optimisé
+sacrifice5,destruction_o,ligne,ascension,croix
+spirale,ascension,croix,diagonale,ouverture_fig
+bouclier,rase,ligne,ascension,croix
+remplacement,destruction_o,rase,ligne,ascension
+angle,bord,destruction2,ascension,diagonale
+sacrifice5,destruction_o,rase,ascension,bident
+rase,spirale,chevron,ascension,ouverture_fig
+ligne,spirale,ascension,ouverture_fig,bident
+niveau,rase,destruction2,ascension,diagonale
+angle,rase,ligne,ascension,bident
+angle,destruction_o,destruction2,spirale,ascension
+remplacement,sacrifice5,neutre,ascension,diagonale

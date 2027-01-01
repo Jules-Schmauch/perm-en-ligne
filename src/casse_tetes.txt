@@ -1,0 +1,154 @@
+E Il en manque un
+B gagner 1 8 1 trois_points,destruction_o angle
+L 1,1,0f 1,2,0f 1,3,0f 1,4,0f 2,1,0f 3,1,0f 3,2,0o 3,3,0o 3,4,1o 4,1,0f 4,2,0f 4,3,0f 5,0,1o 5,2,0o 6,0,0o 6,4,1f 7,3,0o
+S poser 4,0 / former trois_points 5,2;6,0;7,3 | - | 5,1;6,1;6,2;6,3 / poser 3,0 / poser 2,3 / poser 2,0 / poser 1,0
+
+E Trois d'un coup
+B gagner 1 8 2 angle,destruction2,ouverture angle
+L 4,2,0f 4,3,0f 4,4,0f 4,5,0f 5,2,1o 5,5,1o 6,1,0o 6,2,0f 6,5,0f 6,6,0o 7,1,0o 7,2,0o 7,3,0f 7,4,0o
+S poser 6,4 / poser 5,4 / former angle 6,1;7,1;7,2 | - | / poser 5,1 / poser 4,1
+
+E La main à la pâte
+B gagner 1 8 2 trois_points,destruction_o angle
+L 0,1,0o 1,3,0o 2,4,1o 3,1,1o 3,2,0o 3,3,0o 4,3,1o 4,6,1o 5,2,0f 5,5,0f 6,2,0f 6,5,0f 7,2,0f 7,3,0f 7,4,0f 7,5,0f
+S poser 6,4 / poser 6,3 / former trois_points 0,1;1,3;3,2 | - | 0,2;1,2;2,2;2,3 / poser 4,5 / poser 4,2 / poser 3,5 / poser 3,4
+
+E Un intrus dans le carré
+B survivre 1 8 1 destruction_o,destruction2,ouverture_fig angle
+L 0,1,0o 0,2,1o 0,3,1f 0,4,1f 0,5,1f 1,2,1f 1,5,1f 2,2,1f 2,3,1f 2,4,1f 2,5,1f 3,0,0o 3,1,0o 3,2,1f 3,3,1o 3,5,1f 3,7,0o 4,5,1f 5,2,1f 5,3,1f 5,4,1f 5,5,1o 6,4,0f 6,5,0o 7,3,0o 7,5,0o
+S poser 4,2 / former destruction_o 3,0;3,1;4,2 | 3,2 |
+S poser 2,1 / former destruction2 0,1;2,1;3,0;3,1 | - | 1,1;2,0 / cibler 7,5 / cibler 3,5
+
+E Table rase
+B survivre 1 8 1 destruction_o,rase,bord neutre
+L 0,4,0f 1,3,0o 1,6,0o 2,4,0o 2,7,0o 3,0,1o 3,2,1f 3,3,1f 3,4,0o 4,0,1f 4,1,1f 4,2,1f 4,3,1o 4,4,1f 4,5,0f 5,0,1f 5,1,1o 5,3,1f 5,4,1f 5,7,0f 6,0,1f 6,1,1f 6,2,1f 6,3,1f 6,4,1f 7,1,1f 7,4,1o
+S poser 1,5 / former rase 1,5;1,6;2,4;2,7;3,4 | - |
+
+E Passe ton tour
+B survivre 1 9 1 remplacement,destruction_o,bord remplacement,neutre
+L 0,1,1f 0,2,1f 0,3,1f 0,4,1f 0,8,0o 1,1,1o 1,8,0o 2,0,1o 2,1,1f 2,2,1f 2,3,1f 2,4,1o 2,6,0o 3,0,1f 3,1,1o 3,2,1o 3,3,1f 3,4,1f 3,7,0o 3,8,0o 4,0,1o 4,1,0o 4,3,1o 4,7,0o 5,0,0o 5,1,1f 5,3,1o 7,7,0o
+S poser 3,6 / former remplacement 3,6;3,7;3,8;4,7 | - | / cibler 3,3
+S poser 2,7 / former remplacement 2,7;3,7;3,8;4,7 | - | / cibler 3,3
+
+E Deux pour le prix d'un
+B survivre 1 9 1 destruction2,ouverture_fig angle
+L 1,2,0f 1,3,1f 1,4,1o 1,5,1f 1,6,1o 2,6,1o 2,7,0o 3,3,1f 3,5,1f 3,6,1f 3,7,1f 4,0,0o 4,3,1f 4,4,1f 4,5,1f 4,6,1f 4,8,1f 5,1,0o 5,2,0o 5,4,0o 5,5,1o 5,8,1f 6,5,1f 6,6,1f 6,7,1f 6,8,1o 8,0,0o 8,4,0o
+S poser 6,1 / former destruction2 5,1;5,2;5,4;6,1 | - | 5,3;6,2 / cibler 6,8 / cibler 2,6
+S poser 4,1 / former destruction2 4,1;5,1;5,2;5,4 | - | 4,2;5,3 / cibler 6,8 / cibler 2,6
+
+E Coup de gomme
+B survivre 1 8 1 destruction2,bord chevron
+L 0,3,0o 1,2,0o 1,4,0o 1,5,0o 2,2,0f 2,6,0o 3,2,1f 3,3,1f 3,4,1f 3,5,1o 3,6,1f 3,7,1o 4,2,1o 4,5,1f 4,7,1f 5,2,1o 5,4,1f 6,0,0o 6,2,1o 6,3,1f 6,4,1o 6,5,1f 6,6,1f 6,7,1o 7,5,0o
+S poser 2,5 / former destruction2 1,2;1,4;1,5;2,5 | - | 1,3;2,4 / cibler 6,2 / cibler 3,7
+S poser 0,5 / former destruction2 0,5;1,2;1,4;1,5 | - | 0,4;1,3 / cibler 6,2 / cibler 3,7
+
+E L'heure de colle
+B gagner 2 9 2 angle,remplacement angle
+L 4,3,1o 5,0,0f 5,1,0f 5,2,0f 5,3,0f 7,0,1f 7,4,0o 8,0,0o 8,1,0o 8,2,0f 8,3,0o
+S poser 7,3 / poser 7,2 / former remplacement 7,2;7,3;7,4;8,3 | - | / cibler 7,0 / former angle 7,0;8,0;8,1 | - | / poser 6,3 / poser 6,0
+S poser 7,3 / poser 7,1 / former angle 7,1;8,0;8,1 | - | / poser 6,3 / poser 6,0 / former remplacement 6,3;7,3;7,4;8,3 | - | / cibler 7,0
+S poser 7,3 / poser 6,3 / former remplacement 6,3;7,3;7,4;8,3 | - | / cibler 7,0 / former angle 7,0;8,0;8,1 | - | / poser 6,0 / poser 0,0
+
+E Avant la sonnerie
+B gagner 2 8 1 angle,remplacement angle
+L 0,0,1o 0,1,1f 0,2,0f 0,3,0f 0,4,0f 0,5,0o 1,2,0f 1,4,0o 2,2,0o 2,5,0o 3,2,0o 3,3,1f 3,5,0f
+S poser 3,1 / former angle 2,2;3,1;3,2 | - | / poser 3,4 / poser 1,5 / former remplacement 0,5;1,4;1,5;2,5 | - | / cibler 3,3
+S poser 2,3 / former angle 2,2;2,3;3,2 | - | / poser 3,4 / poser 1,5 / former remplacement 0,5;1,4;1,5;2,5 | - | / cibler 3,3
+S poser 2,1 / former angle 2,1;2,2;3,2 | - | / poser 3,4 / poser 1,5 / former remplacement 0,5;1,4;1,5;2,5 | - | / cibler 3,3
+S poser 1,5 / former remplacement 0,5;1,4;1,5;2,5 | - | / cibler 3,3 / former angle 2,2;3,2;3,3 | - | / poser 3,4 / poser 0,6
+
+E Interrogation surprise
+B gagner 2 8 2 trois_points,destruction_o angle
+L 0,0,0f 0,1,0f 0,2,1f 0,3,0o 1,0,0f 1,1,1f 2,0,0f 2,2,0o 2,3,0f 2,5,0o 3,1,0f 3,2,0f 4,0,1o 4,1,0f 4,4,0o 5,3,1f
+S poser 5,6 / poser 1,2 / former destruction_o 0,3;1,2;2,2 | 0,2 | / former trois_points 2,5;4,4;5,6 | - | 3,4;3,5;4,5;5,5 / poser 3,3 / poser 3,0 / poser 1,3 / poser 0,2
+S poser 3,7 / poser 1,2 / former destruction_o 0,3;1,2;2,2 | 0,2 | / former trois_points 2,5;3,7;4,4 | - | 2,6;3,4;3,5;3,6 / poser 3,3 / poser 3,0 / poser 1,3 / poser 0,2
+S poser 1,3 / poser 1,2 / former destruction_o 0,3;1,2;2,2 | 0,2 | / former trois_points 1,3;2,5;4,4 | - | 1,4;2,4;3,4;3,5 / poser 3,3 / poser 3,0 / poser 0,4 / poser 0,2
+
+E Le voisin de table
+B gagner 2 9 2 trois_points,destruction_o angle
+L 0,3,0o 0,4,0f 0,5,0f 0,6,0f 1,3,0o 2,3,1o 2,4,0o 2,6,0f 2,8,0o 3,5,0f 3,6,0f 4,4,1o 4,8,0o
+S poser 7,7 / poser 5,6 / former destruction_o 0,3;1,3;2,4 | 2,3 | / former trois_points 4,8;5,6;7,7 | - | 4,7;5,7;6,6;6,7 / poser 3,4 / poser 3,3 / poser 2,3 / poser 1,6
+S poser 6,7 / poser 5,5 / former destruction_o 0,3;1,3;2,4 | 2,3 | / former trois_points 4,8;5,5;6,7 | - | 5,6;5,7;5,8;6,6 / poser 3,4 / poser 3,3 / poser 2,3 / poser 1,6
+S poser 5,6 / poser 2,7 / former destruction_o 0,3;1,3;2,4 | 2,3 | / former trois_points 2,7;4,8;5,6 | - | 3,7;3,8;4,7;5,7 / poser 3,4 / poser 3,3 / poser 2,3 / poser 1,6
+S poser 4,7 / poser 1,6 / former destruction_o 0,3;1,3;2,4 | 2,3 | / former trois_points 1,6;2,8;4,7 | - | 1,7;2,7;3,7;3,8 / poser 3,4 / poser 3,3 / poser 2,3 / poser 0,0
+
+E Chaîne de mots
+B gagner 2 8 1 chevron,rase angle
+L 3,2,0o 3,3,0f 3,4,0o 3,5,0o 4,2,0f 4,3,0o 4,4,0o 5,4,1o 6,1,1o 6,2,0f 6,3,0f 7,3,1f 7,4,1o 7,5,1o
+S poser 5,5 / former chevron 3,5;4,4;5,5 | - | / poser 7,6 / poser 6,5 / poser 6,4 / former chevron 3,2;3,4;4,3 | - | / poser 6,6 / poser 5,2 / poser 4,5
+S poser 4,6 / former chevron 3,5;4,4;4,6 | - | / poser 7,6 / poser 6,5 / poser 6,4 / former chevron 3,2;3,4;4,3 | - | / poser 5,5 / poser 5,2 / poser 4,5
+S poser 2,4 / former chevron 3,2;3,4;4,3 | - | / poser 7,6 / poser 6,5 / poser 6,4 / former chevron 2,4;3,5;4,4 | - | / poser 5,5 / poser 5,2 / poser 4,5
+
+E Copie double
+B gagner 2 8 1 angle,trois_points,destruction_o,destruction2 angle
+L 0,2,0f 0,4,0o 0,6,0o 0,7,1o 1,2,0f 1,3,1f 2,2,0f 2,3,1f 2,5,0f 3,2,0f 3,3,0f 4,4,0o 4,5,0o
+S poser 5,5 / former angle 4,4;4,5;5,5 | - | / poser 3,5 / poser 2,7 / former trois_points 0,6;2,7;3,5 | - | 1,6;1,7;2,6;3,6 / poser 3,4 / poser 1,5 / poser 0,5 / poser 0,3
+S poser 5,4 / former angle 4,4;4,5;5,4 | - | / poser 3,5 / poser 2,7 / former trois_points 0,6;2,7;3,5 | - | 1,6;1,7;2,6;3,6 / poser 3,4 / poser 1,5 / poser 0,5 / poser 0,3
+S poser 3,4 / former angle 3,4;4,4;4,5 | - | / poser 3,5 / poser 2,7 / former trois_points 0,6;2,7;3,5 | - | 1,6;1,7;2,6;3,6 / poser 1,5 / poser 0,5 / poser 0,3 / poser 0,0
+
+E Porte ouverte
+B survivre 2 8 1 remplacement,ouverture remplacement,neutre
+L 0,3,0o 0,5,0o 1,2,1f 1,3,1f 1,4,1o 1,5,1f 1,6,0f 2,2,1f 2,4,0o 2,5,1f 3,2,1f 3,5,1o 4,1,1o 4,2,1f 4,5,1f 4,6,0o 5,1,1f 5,3,0o 5,4,1f 5,7,0o 6,1,1o 6,4,1o 7,1,1o 7,2,1o 7,4,1o 7,5,0o
+S poser 2,3 / former ouverture 2,3;5,3 | - | 3,3;4,3 / stop
+
+E Le mot de passe
+B survivre 2 8 1 remplacement,ouverture_fig remplacement,neutre
+L 0,1,1f 0,2,1f 0,3,1f 1,1,1f 1,2,0o 1,4,1f 2,4,1f 3,0,0f 3,1,1f 3,2,1f 3,3,1f 3,4,1f 3,7,0f 4,1,0o 4,2,1f 4,3,1f 4,4,1f 4,5,1o 5,1,0o 5,3,0o 5,5,1f 6,0,0o 6,2,1f 6,5,1f 7,1,0o 7,2,1f 7,4,1o 7,5,1f
+S poser 2,1 / former ouverture_fig 5,1;5,3;7,1 | - | 5,2;6,1
+
+E À la dernière minute
+B survivre 2 8 1 remplacement,destruction2,bord neutre
+L 0,4,0o 1,4,1f 1,5,1f 1,6,1f 2,0,0f 2,4,1f 2,7,1f 3,0,1f 3,1,1o 3,2,1f 3,3,1f 3,4,1f 3,5,0o 4,0,1f 4,3,1f 4,4,1f 4,5,1f 4,6,1f 4,7,1f 5,0,1f 5,5,0o 5,7,0o 6,0,1f 6,1,1f 6,2,1o 6,3,1f 6,4,0o 6,5,0o 6,6,0o
+S poser 5,3 / former remplacement 5,5;6,4;6,5;6,6 | - | / cibler 4,7
+
+E Sortie de secours
+B survivre 2 9 1 remplacement,destruction_o,bord remplacement,chevron
+L 0,1,0o 0,8,0o 1,0,1f 1,1,1o 1,2,1f 1,3,1f 1,5,0o 2,0,1f 2,3,1f 2,4,0o 3,0,1f 3,3,1f 3,5,0o 4,1,1f 4,3,1f 5,1,1o 5,2,1f 5,3,1f 6,1,1o 6,4,1f 7,1,1o 7,2,0o 7,4,1f 7,5,0o 7,8,0o 8,1,1f 8,2,1o 8,3,1f 8,4,1f
+S poser 2,5 / former remplacement 1,5;2,4;2,5;3,5 | - | / cibler 7,1
+
+E Question piège
+B gagner 3 9 1 angle,remplacement angle
+L 4,7,0o 4,8,1f 5,4,0f 5,5,0f 5,6,0f 5,8,0o 6,4,1o 6,5,0o 6,7,0o 7,4,0o 7,7,0f 8,5,0f 8,6,0f 8,7,0f
+S poser 7,5 / former angle 6,5;7,4;7,5 | - | / poser 8,4 / poser 5,7 / former remplacement 4,7;5,7;5,8;6,7 | - | / cibler 6,4
+S poser 5,7 / former remplacement 4,7;5,7;5,8;6,7 | - | / cibler 6,4 / former angle 6,4;6,5;7,4 | - | / poser 8,4 / poser 0,0
+
+E Devoir sur table
+B gagner 3 8 1 angle,remplacement angle
+L 1,4,1o 2,6,0o 2,7,1f 3,3,1f 3,4,1o 3,5,0f 3,6,0o 4,3,0o 4,4,0o 4,6,0o 4,7,0f 5,3,1o 5,4,0f 5,7,0f 6,4,0f 6,5,0f 6,6,0f
+S poser 3,7 / former remplacement 2,6;3,6;3,7;4,6 | - | / cibler 3,4 / former angle 3,4;4,3;4,4 | - | / poser 6,7 / poser 0,0
+
+E Zéro faute
+B gagner 3 8 2 trois_points,destruction_o angle
+L 2,6,1o 3,2,0f 3,3,0o 3,5,1o 4,2,0f 4,5,0o 5,2,0f 5,7,0o 6,2,0f 6,4,0f 6,5,0o 7,3,1f
+S poser 3,6 / poser 3,4 / former destruction_o 3,3;3,4;4,5 | 3,5 | / former trois_points 3,6;5,7;6,5 | - | 4,6;4,7;5,6;6,6 / poser 6,3 / poser 5,5 / poser 3,5 / poser 0,0
+
+E Conseil de classe
+B gagner 3 8 1 trois_points,destruction_o,bord angle
+L 1,1,0o 1,3,1f 1,4,1o 2,2,0f 2,3,0f 2,4,0f 2,5,0o 3,1,1f 3,2,0o 3,4,0f 4,1,0f 4,4,0f 4,6,0o 5,2,0f 5,3,0f 5,4,0o
+S poser 2,1 / former destruction_o 1,1;2,1;3,2 | 3,1 | / former trois_points 2,5;4,6;5,4 | - | 3,5;3,6;4,5;5,5 / poser 7,7 / poser 7,6 / poser 5,1 / poser 3,1
+
+E Le rattrapage
+B gagner 3 9 2 chevron,rase,destruction2 angle
+L 4,1,0f 4,2,0o 4,4,0f 5,1,0f 5,3,0o 6,1,0f 7,0,0o 7,4,0f 8,1,0o 8,2,1o 8,3,1f 8,4,1o
+S poser 7,2 / poser 6,2 / former chevron 7,0;7,2;8,1 | - | / poser 8,5 / poser 7,3 / poser 7,1 / former chevron 4,2;5,3;6,2 | - | / poser 6,4 / poser 5,4 / poser 4,3
+S poser 7,2 / poser 3,3 / former chevron 7,0;7,2;8,1 | - | / poser 8,0 / poser 7,3 / poser 7,1 / former chevron 3,3;4,2;5,3 | - | / poser 6,4 / poser 5,4 / poser 4,3
+
+E Permanence jusqu'à 18 h
+B survivre 3 8 1 destruction2,ouverture_fig angle,chevron
+L 0,1,1f 0,3,1f 0,4,1f 1,1,1o 1,4,1o 1,6,0o 2,1,1o 2,4,1f 2,5,0o 2,7,0o 3,1,1f 3,2,1f 3,3,1f 3,4,1f 3,7,0f 4,0,0o 4,3,1f 4,4,1f 4,5,1f 5,1,0o 5,3,1o 5,5,0o 5,6,1f 6,3,1f 7,1,0o 7,3,1f 7,4,1f 7,5,1o 7,6,1f
+S poser 4,1 / former destruction2 4,0;4,1;5,1;7,1 | - | 5,0;6,1 / cibler 7,6 / cibler 2,1
+
+E Mention très bien
+B survivre 3 9 1 destruction2,ouverture_fig remplacement,chevron
+L 0,1,1f 0,2,1o 0,3,1o 1,0,1f 1,3,1o 1,5,0o 2,0,1f 2,1,0o 2,3,1f 2,5,1f 2,6,1f 2,7,1o 2,8,1f 3,0,1f 3,1,1f 3,2,1o 3,3,1o 3,5,1f 3,7,0o 3,8,1f 4,5,1f 4,8,1f 5,5,1f 5,6,1o 7,1,0o 8,2,0o 8,5,0o 8,7,0o 8,8,0o
+S poser 7,8 / former destruction2 7,8;8,5;8,7;8,8 | - | 7,7;8,6 / cibler 8,8 / cibler 1,3
+
+E Bac blanc
+B survivre 3 9 1 destruction2,ouverture_fig chevron
+L 0,2,1f 0,3,1f 0,4,1o 0,5,1f 0,8,0o 1,2,1f 1,3,0o 1,5,1f 2,1,0o 2,2,1f 2,5,1f 3,0,0o 3,2,1f 3,3,1o 3,5,1f 4,1,1f 4,3,1o 4,4,1f 5,0,0o 5,1,1f 5,4,1o 5,5,0o 5,6,0o 6,1,1f 6,4,1f 7,2,1f 7,3,1o 7,4,1f 8,4,0o
+S poser 2,0 / former destruction2 2,0;2,1;3,0;5,0 | - | 3,1;4,0 / cibler 5,4 / cibler 3,5
+
+E Grand oral
+B survivre 3 9 1 remplacement,bord neutre
+L 0,1,0o 1,7,0o 2,5,0f 4,3,0o 4,4,0o 4,5,0o 5,4,1f 5,5,1f 5,6,1f 5,7,1f 5,8,1f 6,3,0o 6,4,1f 6,5,1f 6,6,0o 6,7,1f 6,8,1f 7,7,1f 7,8,1f 8,5,1f 8,6,1o 8,7,1f 8,8,1f
+S poser 3,4 / former remplacement 3,4;4,3;4,4;4,5 | - | / cibler 8,7

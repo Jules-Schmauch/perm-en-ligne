@@ -6,30 +6,17 @@ use crate::partie::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-pub const DECKS: [[&str; 5]; 8] = [
+pub const DECKS: [[&str; 5]; 6] = [
     ["angle", "ligne", "resa_fig", "zigzag", "sacrifice_ouv"],
     ["angle", "ouverture", "remplacement", "bouclier", "niveau"],
     ["ligne", "spirale", "destruction2", "trois_points", "resa_fig"],
     ["angle", "zigzag", "sacrifice5", "rase", "destruction_o"],
     ["angle", "ligne", "neutre", "resa_fig", "niveau"],
     ["angle", "zigzag", "remplacement", "resa_fig", "trois_points"],
-    ["angle", "diagonale", "spirale", "rase", "resa_fig"],
-    ["bident", "ouverture_fig", "ligne", "ascension", "angle"],
 ];
 
-/// Les premiers decks sont fixes, les suivants tirés au sort (toujours le même pour un numéro donné).
 pub fn deck(i: usize) -> Vec<u8> {
-    if i < DECKS.len() {
-        return DECKS[i].iter().map(|n| id_figure(n).unwrap()).collect();
-    }
-    let mut tous: Vec<u8> = (0..crate::gabarits::NOMS.len() as u8).collect();
-    let mut r = Alea::new(i as u64 + 77);
-    for _ in 0..5 {
-        r.next();
-    }
-    r.melanger(&mut tous);
-    tous.truncate(5);
-    tous
+    DECKS[i % DECKS.len()].iter().map(|n| id_figure(n).unwrap()).collect()
 }
 
 /// Réglages d'un bot : « poids:fichier|- ; prof ; options » (voir `fabriquer_bot`).
@@ -41,14 +28,13 @@ pub struct Reglage {
     pub k_poser: Option<usize>,
     pub max_formes: Option<usize>,
     pub k_sous: Option<usize>,
-    pub ancien: bool,
 }
 
 impl Reglage {
     pub fn nouveau(w: Vec<f64>, prof: u32) -> Reglage {
-        Reglage { w, prof, sous_rech: false, k_poser: None, max_formes: None, k_sous: None, ancien: false }
+        Reglage { w, prof, sous_rech: false, k_poser: None, max_formes: None, k_sous: None }
     }
-    /// options de la forme "sr=1,kp=6,mf=200,ks=8,ancien=1" (ancien : stratégie d'avant le 31 décembre 2026)
+    /// options de la forme "sr=1,kp=6,mf=200,ks=8"
     pub fn options(mut self, s: &str) -> Reglage {
         for kv in s.split(',').filter(|x| !x.is_empty()) {
             if let Some((k, v)) = kv.split_once('=') {
@@ -57,7 +43,6 @@ impl Reglage {
                     "kp" => self.k_poser = v.parse().ok(),
                     "mf" => self.max_formes = v.parse().ok(),
                     "ks" => self.k_sous = v.parse().ok(),
-                    "ancien" => self.ancien = v == "1",
                     _ => eprintln!("option inconnue : {}", k),
                 }
             }
@@ -75,9 +60,6 @@ impl Reglage {
         }
         if let Some(k) = self.k_sous {
             b.k_sous = k;
-        }
-        if self.ancien {
-            b = b.ancien();
         }
         b
     }
@@ -97,18 +79,11 @@ pub fn jouer(a: &mut Bot, b: &mut Bot, deck_i: usize, premier: u8, tours_max: i3
     let mut j = Jeu::new(vec![d.clone(), d.clone()], 12, 12, r, premier);
     let mut log = journal;
     if let Some(l) = log.as_deref_mut() {
-        l.push_str(&entete(12, 12, premier, &[d.clone(), d.clone()], &["bot", "bot"], true, true, 3, &[0, 0]));
+        l.push_str(&entete(12, 12, premier, &[d.clone(), d.clone()], &["bot", "bot"], true, true, true, &[0, 0]));
     }
-    // premier point de chacun au hasard : sinon les bots rejouent toujours les mêmes parties
-    let mut hasard = Alea::new(deck_i as u64 * 31 + 7);
-    let mut poses = [false; 2];
     while !j.fini() {
         let p = j.decideur().unwrap();
-        let acts = if poses[p as usize] { vec![] } else { j.actions_legales() };
-        let act = if !acts.is_empty() && matches!(acts[0], Action::Poser(_)) {
-            poses[p as usize] = true;
-            acts[hasard.below(acts.len())].clone()
-        } else if p == 0 { a.choisir(&j) } else { b.choisir(&j) };
+        let act = if p == 0 { a.choisir(&j) } else { b.choisir(&j) };
         if let Some(l) = log.as_deref_mut() {
             l.push_str(&format!("C {} {} {}\n", p, if humain { "h" } else { "b" }, j.texte_action(&act)));
         }

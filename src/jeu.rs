@@ -28,16 +28,10 @@ pub const NEUTRE_FIG: u8 = 16;
 pub const CHEVRON: u8 = 17;
 pub const ASCENSION: u8 = 18;
 pub const CROIX: u8 = 19;
-pub const DIAGONALE: u8 = 20;
-pub const OUVERTURE_FIG: u8 = 21;
-pub const BIDENT: u8 = 22;
-#[cfg(test)]
-pub const NB_NOMS: usize = 23;
-/// Nombre de lignes et de colonnes grisées proposées de chaque côté quand on débloque des cases.
-pub const MARGE_DEBLOCAGE: i32 = 5;
+pub const NB_NOMS: usize = 20;
 
 pub fn permanente(nom: u8) -> bool {
-    nom == NIVEAU || nom == ASCENSION || nom == CROIX || nom == BIDENT
+    nom == NIVEAU || nom == ASCENSION || nom == CROIX
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -58,27 +52,12 @@ pub struct Regles {
     pub auto_passer: bool,
     /// Règles du 28 décembre 2026 (figures retouchées, croissance du plateau, nouvelles figures, choix de dislocation…).
     pub v2: bool,
-    /// Règles du 31 décembre 2026 (miroirs, diagonale, ouverture ciblée, bident, ascension par points ouverts…).
-    pub v3: bool,
 }
 
 impl Regles {
-    /// Règles du 28 décembre 2026 (relecture des parties enregistrées avant la v3).
-    pub fn v2() -> Regles {
-        Regles { v3: false, ..Regles::default() }
-    }
-    pub fn version(&self) -> u8 {
-        if self.v3 {
-            3
-        } else if self.v2 {
-            2
-        } else {
-            1
-        }
-    }
     /// Règles d'avant le 28 décembre 2026 (relecture des anciennes parties, tests croisés avec Python).
     pub fn anciennes() -> Regles {
-        Regles { plafond_dividende: 10, v2: false, v3: false, premier_ferme: false, auto_passer: false, ..Regles::default() }
+        Regles { plafond_dividende: 10, v2: false, premier_ferme: false, auto_passer: false, ..Regles::default() }
     }
 }
 
@@ -98,7 +77,6 @@ impl Default for Regles {
             premier_ferme: true,
             auto_passer: true,
             v2: true,
-            v3: true,
         }
     }
 }
@@ -142,14 +120,6 @@ pub enum Frame {
     PoserA { p: u8, c: Cell },
     Rase { p: u8, restant: Vec<Cell> },
     Disloc { p: u8, c: Cell, pl: u8 },
-    /// Choisir la figure dont tous les points seront ouverts (`exclue` : celle qu'on vient de former).
-    CiblerOuvrir { p: u8, exclue: u32 },
-    /// Ouvre un à un les points d'une figure ; `garder` retient le choix de dislocation déjà fait.
-    OuvrirFig { p: u8, pl: u8, restant: Vec<Cell>, garder: Option<bool> },
-    /// Débloquer (et réserver) des cases hors du plateau.
-    Debloquer { p: u8, n: i32 },
-    /// Bident : un bouclier ou une réservation après chaque point placé.
-    Bident { p: u8 },
 }
 
 impl Frame {
@@ -161,7 +131,6 @@ impl Frame {
             Frame::Sacrifier { p, .. } | Frame::Bouclier { p, .. } | Frame::CiblerFig { p } => *p,
             Frame::Reaction { owner, .. } => *owner,
             Frame::PoserA { p, .. } | Frame::Rase { p, .. } | Frame::Disloc { p, .. } => *p,
-            Frame::CiblerOuvrir { p, .. } | Frame::OuvrirFig { p, .. } | Frame::Debloquer { p, .. } | Frame::Bident { p } => *p,
         }
     }
     pub fn nom(&self) -> &'static str {
@@ -182,15 +151,11 @@ impl Frame {
             Frame::PoserA { .. } => "poser_a",
             Frame::Rase { .. } => "rase",
             Frame::Disloc { .. } => "disloc",
-            Frame::CiblerOuvrir { .. } => "cibler_ouvrir",
-            Frame::OuvrirFig { .. } => "ouvrir_fig",
-            Frame::Debloquer { .. } => "debloquer",
-            Frame::Bident { .. } => "bident",
         }
     }
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Action {
     Poser(Cell),
     Former { nom: u8, cases: Vec<Cell>, cible: Option<Cell>, creux: Vec<Cell> },
@@ -207,7 +172,6 @@ pub enum Action {
     Garder,
     Disloquer,
     Pointille,
-    Debloquer(Cell),
 }
 
 #[derive(Clone, Debug)]
@@ -231,10 +195,6 @@ pub struct Jeu {
     pub cols: i32,
     pub decks: Vec<Vec<u8>>,
     pub niveaux: Vec<i32>,
-    /// Cases qui font partie du plateau (v3 : le plateau peut avoir une forme irrégulière).
-    pub existe: Vec<bool>,
-    /// Position de l'ancienne case (0,0) : sert à suivre une case quand le plateau change de taille.
-    pub origine: (i32, i32),
     pub pts: Vec<i8>,
     pub fermes: Vec<u8>,
     pub resa: Vec<u8>,
@@ -273,8 +233,6 @@ impl Jeu {
             cols,
             decks,
             niveaux: vec![0; n],
-            existe: vec![true; m],
-            origine: (0, 0),
             pts: vec![AUCUN; m],
             fermes: vec![0; m],
             resa: vec![0; m],
@@ -330,11 +288,6 @@ impl Jeu {
     pub fn dans(&self, r: i32, c: i32) -> bool {
         r >= 0 && r < self.rows && c >= 0 && c < self.cols
     }
-    /// La case (r,c) fait-elle partie du plateau ?
-    #[inline]
-    pub fn existe_en(&self, r: i32, c: i32) -> bool {
-        self.dans(r, c) && self.existe[(r * self.cols + c) as usize]
-    }
     pub fn nb_cases(&self) -> usize {
         (self.rows * self.cols) as usize
     }
@@ -368,7 +321,6 @@ impl Jeu {
     pub fn ouvert(&self, p: u8, c: Cell) -> bool {
         self.pts[c as usize] == p as i8 && !self.ferme_par(c, p)
     }
-    #[allow(dead_code)]
     pub fn points_ouverts(&self, p: u8) -> Vec<Cell> {
         (0..self.nb_cases() as Cell).filter(|&c| self.ouvert(p, c)).collect()
     }
@@ -379,7 +331,7 @@ impl Jeu {
     // ---------------------------------------------------------------- poser
     pub fn peut_poser(&self, p: u8, c: Cell, remplacement: bool) -> bool {
         let i = c as usize;
-        if self.pts[i] != AUCUN || self.creux[i] > 0 || !self.existe[i] {
+        if self.pts[i] != AUCUN || self.creux[i] > 0 {
             return false;
         }
         let autres = self.resa[i] & !(1u8 << p);
@@ -392,7 +344,7 @@ impl Jeu {
         true
     }
     pub fn case_libre_existe(&self) -> bool {
-        (0..self.nb_cases()).any(|i| self.existe[i] && self.pts[i] == AUCUN && self.creux[i] == 0)
+        (0..self.nb_cases()).any(|i| self.pts[i] == AUCUN && self.creux[i] == 0)
     }
 
     // ---------------------------------------------------------------- figures et destructions
@@ -472,32 +424,9 @@ impl Jeu {
             self.disloquer(|f| f.owner == pl && f.cases.contains(&c));
             return;
         }
-        if !self.figs.iter().any(|f| f.owner == pl && f.cases.contains(&c)) {
-            return;
+        if self.figs.iter().any(|f| f.owner == pl && f.cases.contains(&c)) {
+            self.pile.push(Frame::Disloc { p: opener, c, pl });
         }
-        if self.regles.v3 {
-            // choix déjà fait pour cette figure, ou choix sans intérêt : on ne pose pas la question
-            let deja = match self.pile.last() {
-                Some(Frame::OuvrirFig { garder, .. }) => *garder,
-                _ => None,
-            };
-            if let Some(g) = deja {
-                self.resoudre_disloc(c, pl, !g);
-                return;
-            }
-            if !self.dislocation_utile(c, pl) {
-                self.resoudre_disloc(c, pl, true);
-                return;
-            }
-        }
-        self.pile.push(Frame::Disloc { p: opener, c, pl });
-    }
-    /// Garder une figure ouverte n'a d'intérêt que si un deck compte les figures ou en cible une entière,
-    /// ou si la figure est permanente (la disloquer lui ferait perdre son effet).
-    fn dislocation_utile(&self, c: Cell, pl: u8) -> bool {
-        const COMPTENT: [u8; 5] = [ZIGZAG, RESA_FIG, NIVEAU, BOUCLIER, OUVERTURE_FIG];
-        self.decks.iter().any(|d| d.iter().any(|n| COMPTENT.contains(n)))
-            || self.figs.iter().any(|f| f.owner == pl && permanente(f.nom) && f.cases.contains(&c))
     }
     fn resoudre_disloc(&mut self, c: Cell, pl: u8, disloquer: bool) {
         if disloquer {
@@ -511,17 +440,7 @@ impl Jeu {
         }
     }
     fn creer_figure(&mut self, p: u8, nom: u8, cases: &[Cell], creux: &[Cell]) {
-        if self.regles.v3 {
-            // des points d'une figure en pointillés resservent : ils appartiennent alors aux deux figures.
-            // (Seule exception : reformer la même figure sur les mêmes points remplace l'ancienne.)
-            let mut tri = cases.to_vec();
-            tri.sort();
-            self.disloquer(|f| {
-                let mut a = f.cases.clone();
-                a.sort();
-                f.owner == p && f.nom == nom && a == tri
-            });
-        } else if self.regles.v2 {
+        if self.regles.v2 {
             // des points d'une figure en pointillés resservent : cette ancienne figure disparaît
             let ids: Vec<u32> = self
                 .figs
@@ -582,39 +501,32 @@ impl Jeu {
         let ouverts = self.nb_points_ouverts(p);
         let niv = self.niveau(p);
         self.dec[p as usize] += 10 + niv + (2 * ouverts).min(self.regles.plafond_dividende);
-        if self.ascension_active(p) {
-            self.dec[p as usize] += 2 * ouverts;
-        }
+        let _ = ouverts;
         let n = self.dec[p as usize] / 10;
         self.pile = vec![Frame::Echeance(p), Frame::Tactique(p), Frame::Poser { p, n, mode: Mode::Formation }];
     }
 
-    /// Ascension (v3) : +2 décans par point ouvert à la décantation.
-    pub fn ascension_active(&self, p: u8) -> bool {
-        self.regles.v3 && self.figs.iter().any(|f| f.owner == p && f.nom == ASCENSION)
-    }
-
     // ---------------------------------------------------------------- formations
-    pub fn utilisables(&self, p: u8) -> Vec<bool> {
+    fn utilisables(&self, p: u8) -> Vec<bool> {
         let mut u = vec![false; self.nb_cases()];
         for c in 0..self.nb_cases() {
             let o = self.pts[c];
             if o == p as i8 && !self.ferme_par(c as Cell, p) {
                 u[c] = true;
-            } else if o == NEUTRE && !self.ferme_par(c as Cell, p) && (self.regles.v3 || self.naissance[c] != self.tour_n) {
+            } else if o == NEUTRE && !self.ferme_par(c as Cell, p) && self.naissance[c] != self.tour_n {
                 u[c] = true;
             }
         }
         u
     }
-    pub fn disponible(&self, p: u8, nom: u8) -> bool {
-        if (nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 || nom == NEUTRE_FIG || nom == OUVERTURE_FIG) && self.usages & (1 << nom) != 0 {
+    fn disponible(&self, p: u8, nom: u8) -> bool {
+        if (nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 || nom == NEUTRE_FIG) && self.usages & (1 << nom) != 0 {
             return false;
         }
         if nom == ZIGZAG && self.zigzag_utilise & (1 << p) != 0 {
             return false;
         }
-        if (nom == NIVEAU || (self.regles.v2 && (nom == ASCENSION || nom == CROIX || nom == BIDENT)))
+        if (nom == NIVEAU || (self.regles.v2 && (nom == ASCENSION || nom == CROIX)))
             && self.figs.iter().any(|f| f.owner == p && f.nom == nom)
         {
             return false;
@@ -626,18 +538,18 @@ impl Jeu {
     }
     fn sur_bord(&self, c: Cell) -> bool {
         let (r, k) = self.rc(c);
-        [(0, 1), (1, 0), (0, -1), (-1, 0)].iter().any(|&(a, b)| !self.existe_en(r + a, k + b))
+        r == 0 || r == self.rows - 1 || k == 0 || k == self.cols - 1
     }
     fn valide(&self, p: u8, nom: u8, cases: &[Cell], creux: &[Cell], cible: Option<Cell>) -> bool {
         if self.regles.trait_sur_point_interdit && creux.iter().any(|&h| self.pts[h as usize] != AUCUN) {
             return false;
         }
         if nom == BORD {
-            // toute la figure (trou compris) longe le même côté du plateau
-            let toutes: Vec<(i32, i32)> = cases.iter().chain(creux.iter()).map(|&c| self.rc(c)).collect();
-            let horizontale = toutes.iter().all(|x| x.0 == toutes[0].0);
-            let cotes: [(i32, i32); 2] = if horizontale { [(-1, 0), (1, 0)] } else { [(0, -1), (0, 1)] };
-            if !cotes.iter().any(|&(a, b)| toutes.iter().all(|&(r, k)| !self.existe_en(r + a, k + b))) {
+            let rs: Vec<i32> = cases.iter().map(|&c| self.rc(c).0).collect();
+            let cs: Vec<i32> = cases.iter().map(|&c| self.rc(c).1).collect();
+            let une_ligne = rs.iter().all(|&r| r == rs[0]) && (rs[0] == 0 || rs[0] == self.rows - 1);
+            let une_col = cs.iter().all(|&c| c == cs[0]) && (cs[0] == 0 || cs[0] == self.cols - 1);
+            if !(une_ligne || une_col) {
                 return false;
             }
         }
@@ -663,20 +575,18 @@ impl Jeu {
                 continue;
             }
             if nom == NEUTRE_FIG {
-                let v3 = self.regles.v3; // v3 : un point neutre peut aussi servir à former cette figure
-                for c in (0..self.nb_cases() as Cell).filter(|&c| self.ouvert(p, c) || (v3 && u[c as usize])) {
+                for c in self.points_ouverts(p) {
                     sortie.push(Action::Former { nom, cases: vec![c], cible: None, creux: vec![] });
                 }
                 continue;
             }
-            if nom == LIGNE || nom == DIAGONALE {
-                let sens = if nom == LIGNE { [(0, 1), (1, 0)] } else { [(1, 1), (1, -1)] };
+            if nom == LIGNE {
                 for r in 0..rows {
                     for k in 0..cols {
                         if !u[self.cell(r, k) as usize] {
                             continue;
                         }
-                        for &(dr, dk) in &sens {
+                        for &(dr, dk) in &[(0, 1), (1, 0)] {
                             let (pr, pk) = (r - dr, k - dk);
                             if self.dans(pr, pk) && u[self.cell(pr, pk) as usize] {
                                 continue;
@@ -699,7 +609,7 @@ impl Jeu {
                 }
                 continue;
             }
-            for g in gab(nom as usize, self.regles.version()).iter() {
+            for g in gab(nom as usize, self.regles.v2).iter() {
                 if nom == SPIRALE && g.n < self.regles.spirale_min {
                     continue;
                 }
@@ -726,7 +636,7 @@ impl Jeu {
                         let mut creux: Vec<Cell> = Vec::with_capacity(g.creux.len());
                         for &(a, b) in g.creux.iter() {
                             let (x, y) = (a + tr, b + tc);
-                            if !self.existe_en(x, y) {
+                            if !self.dans(x, y) {
                                 ok = false;
                                 break;
                             }
@@ -754,7 +664,7 @@ impl Jeu {
                 }
             }
         }
-        sortie.sort();
+        sortie.sort_by(cle_action);
         sortie.dedup();
         sortie
     }
@@ -782,9 +692,6 @@ impl Jeu {
                 let mut v = Vec::new();
                 for c in 0..m {
                     let i = c as usize;
-                    if !self.existe[i] {
-                        continue;
-                    }
                     if self.resa[i] & (1 << p) != 0 && !(self.regles.v2 && *ligne && self.resa_ligne[i] & (1 << p) == 0) {
                         continue; // v2 : une ligne peut rendre irréversible une réservation à soi
                     }
@@ -854,31 +761,6 @@ impl Jeu {
                 })
                 .map(Action::Bouclier)
                 .collect(),
-            Frame::CiblerOuvrir { exclue, .. } => self
-                .figs
-                .iter()
-                .filter(|f| f.id != *exclue && f.cases.iter().any(|&c| self.ferme_par(c, f.owner)))
-                .map(|f| Action::Figure(f.id))
-                .collect(),
-            Frame::Debloquer { .. } => (0..m).filter(|&c| !self.existe[c as usize]).map(Action::Debloquer).collect(),
-            Frame::Bident { p } => {
-                let mut v = Vec::new();
-                for c in 0..m {
-                    let i = c as usize;
-                    if self.existe[i] && self.resa[i] == 0 && self.pts[i] == AUCUN {
-                        v.push(Action::Reserver(c));
-                    }
-                }
-                for c in 0..m {
-                    let i = c as usize;
-                    if self.pts[i] != AUCUN && self.pts[i] != NEUTRE && !self.boucliers[i] {
-                        v.push(Action::Bouclier(c));
-                    }
-                }
-                let _ = p;
-                v.push(Action::Stop);
-                v
-            }
             Frame::CiblerFig { .. } => self.figs.iter().map(|f| Action::Figure(f.id)).collect(),
             Frame::Reaction { .. } => vec![Action::Utiliser, Action::Garder],
             _ => vec![],
@@ -894,9 +776,7 @@ impl Jeu {
                 let mut ok = true;
                 'v: for i in 0..4 {
                     for k in 0..4 {
-                        if (i == 0 || i == 3 || k == 0 || k == 3)
-                            && (self.resa[self.cell(r0 + i, c0 + k) as usize] & autres != 0 || !self.existe_en(r0 + i, c0 + k))
-                        {
+                        if (i == 0 || i == 3 || k == 0 || k == 3) && self.resa[self.cell(r0 + i, c0 + k) as usize] & autres != 0 {
                             ok = false;
                             break 'v;
                         }
@@ -919,64 +799,33 @@ impl Jeu {
         }
     }
     pub fn grandir(&mut self) {
-        let avant = self.existe.clone();
         let (r0, c0) = (self.rows, self.cols);
-        self.recadrer(1, 1, r0 + 2, c0 + 2);
-        // une case apparaît tout autour de celles qui existaient (sur un plateau rectangulaire : un anneau complet)
-        for r in 0..self.rows {
-            for k in 0..self.cols {
-                let voisine = (-1..=1).any(|a| {
-                    (-1..=1).any(|b| {
-                        let (x, y) = (r - 1 + a, k - 1 + b);
-                        x >= 0 && x < r0 && y >= 0 && y < c0 && avant[(x * c0 + y) as usize]
-                    })
-                });
-                if voisine {
-                    let i = self.cell(r, k) as usize;
-                    self.existe[i] = true;
-                }
-            }
-        }
-    }
-    /// Change le cadre de la grille : l'ancienne case (r,c) devient (r+dr, c+dc). Les cases ajoutées
-    /// n'existent pas encore ; les cases retirées doivent être vides.
-    fn recadrer(&mut self, dr: i32, dc: i32, r1: i32, c1: i32) {
-        let (r0, c0) = (self.rows, self.cols);
+        let (r1, c1) = (r0 + 2, c0 + 2);
         let m1 = (r1 * c1) as usize;
         let nv = |c: Cell| -> Cell {
             let (r, k) = (c as i32 / c0, c as i32 % c0);
-            ((r + dr) * c1 + k + dc) as Cell
+            ((r + 1) * c1 + k + 1) as Cell
         };
-        let remap_ = |f: &mut dyn FnMut(usize, usize)| {
+        fn remap<T: Clone>(old: &[T], vide: T, r0: i32, c0: i32, c1: i32, m1: usize) -> Vec<T> {
+            let mut v = vec![vide; m1];
             for r in 0..r0 {
                 for k in 0..c0 {
-                    let (x, y) = (r + dr, k + dc);
-                    if x >= 0 && x < r1 && y >= 0 && y < c1 {
-                        f((r * c0 + k) as usize, (x * c1 + y) as usize);
-                    }
+                    v[((r + 1) * c1 + k + 1) as usize] = old[(r * c0 + k) as usize].clone();
                 }
             }
-        };
-        macro_rules! remap {
-            ($champ:ident, $vide:expr) => {{
-                let vieux = std::mem::replace(&mut self.$champ, vec![$vide; m1]);
-                let neuf = &mut self.$champ;
-                remap_(&mut |a, b| neuf[b] = vieux[a]);
-            }};
+            v
         }
-        remap!(existe, false);
-        remap!(pts, AUCUN);
-        remap!(fermes, 0);
-        remap!(resa, 0);
-        remap!(resa_ligne, 0);
-        remap!(boucliers, false);
-        remap!(interdits, false);
-        remap!(naissance, 0);
+        self.pts = remap(&self.pts, AUCUN, r0, c0, c1, m1);
+        self.fermes = remap(&self.fermes, 0, r0, c0, c1, m1);
+        self.resa = remap(&self.resa, 0, r0, c0, c1, m1);
+        self.resa_ligne = remap(&self.resa_ligne, 0, r0, c0, c1, m1);
+        self.boucliers = remap(&self.boucliers, false, r0, c0, c1, m1);
+        self.interdits = remap(&self.interdits, false, r0, c0, c1, m1);
+        self.naissance = remap(&self.naissance, 0, r0, c0, c1, m1);
         self.creux = vec![0; m1];
         for f in self.figs.iter_mut() {
-            for c in f.cases.iter_mut().chain(f.creux.iter_mut()) {
-                *c = nv(*c);
-            }
+            f.cases = f.cases.iter().map(|&c| nv(c)).collect();
+            f.creux = f.creux.iter().map(|&c| nv(c)).collect();
         }
         for f in self.pile.iter_mut() {
             match f {
@@ -989,7 +838,7 @@ impl Jeu {
                 }
                 Frame::PoserA { c, .. } => *c = nv(*c),
                 Frame::Disloc { c, .. } => *c = nv(*c),
-                Frame::Rase { restant, .. } | Frame::OuvrirFig { restant, .. } => {
+                Frame::Rase { restant, .. } => {
                     for c in restant.iter_mut() {
                         *c = nv(*c);
                     }
@@ -999,20 +848,7 @@ impl Jeu {
         }
         self.rows = r1;
         self.cols = c1;
-        self.origine = (self.origine.0 + dr, self.origine.1 + dc);
         self.recalc_creux();
-    }
-    /// Fait apparaître les cases grisées autour du plateau (déblocage).
-    fn ouvrir_marge(&mut self) {
-        let m = MARGE_DEBLOCAGE.min((90 - self.rows.max(self.cols)) / 2).max(0);
-        self.recadrer(m, m, self.rows + 2 * m, self.cols + 2 * m);
-    }
-    /// Retire les lignes et colonnes du pourtour qui ne contiennent aucune case du plateau.
-    fn rogner(&mut self) {
-        let ex: Vec<(i32, i32)> = (0..self.nb_cases()).filter(|&i| self.existe[i]).map(|i| self.rc(i as Cell)).collect();
-        let (r0, r1) = (ex.iter().map(|x| x.0).min().unwrap(), ex.iter().map(|x| x.0).max().unwrap());
-        let (c0, c1) = (ex.iter().map(|x| x.1).min().unwrap(), ex.iter().map(|x| x.1).max().unwrap());
-        self.recadrer(-r0, -c0, r1 - r0 + 1, c1 - c0 + 1);
     }
 
     // ---------------------------------------------------------------- jouer
@@ -1050,46 +886,10 @@ impl Jeu {
                 } else if let Frame::Poser { n, .. } = &mut self.pile[top] {
                     *n = n2;
                 }
-                if mode != Mode::Restitue {
-                    self.declencher_bident(p);
-                }
             }
             Frame::Disloc { c, pl, .. } => {
                 self.pop();
-                let disloquer = matches!(a, Action::Disloquer);
-                if let Some(Frame::OuvrirFig { garder, .. }) = self.pile.last_mut() {
-                    *garder = Some(!disloquer);
-                }
-                self.resoudre_disloc(c, pl, disloquer);
-            }
-            Frame::CiblerOuvrir { p, .. } => {
-                self.pop();
-                if let Action::Figure(id) = a {
-                    if let Some(f) = self.figs.iter().find(|f| f.id == *id) {
-                        let (pl, restant) = (f.owner, f.cases.clone());
-                        self.pile.push(Frame::OuvrirFig { p, pl, restant, garder: None });
-                    }
-                }
-            }
-            Frame::Debloquer { p, n } => {
-                if let Action::Debloquer(c) = a {
-                    self.existe[*c as usize] = true;
-                    self.resa[*c as usize] |= 1 << p;
-                }
-                if n <= 1 {
-                    self.pop();
-                    self.rogner();
-                } else if let Frame::Debloquer { n, .. } = &mut self.pile[top] {
-                    *n -= 1;
-                }
-            }
-            Frame::Bident { p } => {
-                self.pop();
-                match a {
-                    Action::Bouclier(c) => self.boucliers[*c as usize] = true,
-                    Action::Reserver(c) => self.resa[*c as usize] |= 1 << p,
-                    _ => {}
-                }
+                self.resoudre_disloc(c, pl, matches!(a, Action::Disloquer));
             }
             Frame::Tactique(p) => match a {
                 Action::Passer => self.pop(),
@@ -1263,12 +1063,6 @@ impl Jeu {
         }
     }
 
-    fn declencher_bident(&mut self, p: u8) {
-        if self.figs.iter().any(|f| f.owner == p && f.nom == BIDENT) {
-            self.pile.push(Frame::Bident { p });
-        }
-    }
-
     pub fn croix_adverse(&self, p: u8) -> bool {
         self.figs.iter().any(|f| f.nom == CROIX && f.owner != p)
     }
@@ -1325,7 +1119,7 @@ impl Jeu {
             return;
         }
         self.creer_figure(p, nom, &cases, &creux);
-        if nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 || nom == OUVERTURE_FIG || (self.regles.v2 && nom == TROIS_POINTS) {
+        if nom == ANGLE || nom == OUVERTURE || nom == SACRIFICE5 || (self.regles.v2 && nom == TROIS_POINTS) {
             self.usages |= 1 << nom;
         }
         let nb = self.nb_figures(p);
@@ -1373,11 +1167,6 @@ impl Jeu {
                     }
                 }
             }
-            DIAGONALE => {
-                self.pile.push(Frame::Debloquer { p, n: 2 * cases.len() as i32 });
-                self.ouvrir_marge();
-            }
-            OUVERTURE_FIG => self.pile.push(Frame::CiblerOuvrir { p, exclue: self.nid - 1 }),
             LIGNE => self.pile.push(Frame::Reserver { p, n: 2 * cases.len() as i32, ligne: true }),
             DESTRUCTION_O => self.pile.push(Frame::Detruire { p, n: 1, fixe: cible, apres: Apres::Rien }),
             SACRIFICE_OUV => {
@@ -1442,28 +1231,6 @@ impl Jeu {
                             self.pts[c as usize] = NEUTRE;
                             self.naissance[c as usize] = self.tour_n;
                         }
-                        if self.regles.v3 {
-                            // le remplaçant arrive protégé, sur une case réservée pour toujours
-                            self.boucliers[c as usize] = self.pts[c as usize] != NEUTRE;
-                            self.resa[c as usize] |= 1 << p;
-                            self.resa_ligne[c as usize] |= 1 << p;
-                            self.croissance();
-                        }
-                        self.declencher_bident(p);
-                    }
-                    continue;
-                }
-                Frame::OuvrirFig { p, pl, restant, .. } => {
-                    if restant.is_empty() {
-                        self.pop();
-                        continue;
-                    }
-                    let c = restant[0];
-                    if let Frame::OuvrirFig { restant, .. } = &mut self.pile[top] {
-                        restant.remove(0);
-                    }
-                    if self.pts[c as usize] != AUCUN && self.ferme_par(c, pl) {
-                        self.demander(p, Effet::Ouvrir(c, pl), Apres::Rien);
                     }
                     continue;
                 }
@@ -1487,9 +1254,6 @@ impl Jeu {
             let opts = self.options(&f);
             if opts.is_empty() {
                 self.pop();
-                if matches!(f, Frame::Debloquer { .. }) {
-                    self.rogner();
-                }
                 if let Frame::Poser { n, mode, .. } = f {
                     if mode == Mode::Restitue {
                         self.restes.clear();
@@ -1512,7 +1276,7 @@ impl Jeu {
 
     fn echeance(&mut self, p: u8) {
         self.pop();
-        if self.regles.v2 && !self.regles.v3 && !self.saute_echeance && self.figs.iter().any(|f| f.owner == p && f.nom == ASCENSION) {
+        if self.regles.v2 && !self.saute_echeance && self.figs.iter().any(|f| f.owner == p && f.nom == ASCENSION) {
             self.niveaux[p as usize] += 1;
         }
         if !self.saute_echeance && self.a_carre(p) {
@@ -1565,7 +1329,6 @@ impl Jeu {
             Action::Garder => "garder".into(),
             Action::Disloquer => "disloquer".into(),
             Action::Pointille => "pointille".into(),
-            Action::Debloquer(c) => format!("debloquer {}", rc(*c)),
         }
     }
 
@@ -1623,6 +1386,10 @@ impl Jeu {
         }
         s
     }
+}
+
+fn cle_action(a: &Action, b: &Action) -> std::cmp::Ordering {
+    format!("{:?}", a).cmp(&format!("{:?}", b))
 }
 
 #[cfg(test)]
@@ -1783,8 +1550,7 @@ mod tests {
         assert!(!j.figs.iter().any(|f| f.nom == CROIX));
         assert!(!j.ferme_par(j.cell(7, 6), p), "tous les points restants doivent s'ouvrir");
         assert!(!j.ferme_par(j.cell(6, 6), p));
-        // ascension (règles v2) : +1 niveau à chaque échéance
-        j.regles = Regles::v2();
+        // ascension : +1 niveau à chaque échéance
         j.creer_figure(p, ASCENSION, &[j.cell(9, 0), j.cell(9, 1)], &[]);
         let n0 = j.niveau(p);
         j.pile = vec![Frame::Echeance(p)];
@@ -1909,195 +1675,6 @@ mod tests {
         assert!(acts.iter().any(|x| matches!(x, Action::Former { nom, cases, .. } if *nom == CHEVRON && cases.len() == 3)));
     }
 
-    fn placer(j: &mut Jeu, p: u8, l: &[(i32, i32)]) -> Vec<Cell> {
-        let v: Vec<Cell> = l.iter().map(|&(r, k)| j.cell(r, k)).collect();
-        for &c in &v {
-            j.pts[c as usize] = p as i8;
-        }
-        v
-    }
-    fn trouver_forme(j: &Jeu, p: u8, nom: u8, cases: &[Cell]) -> Option<Action> {
-        let mut t = cases.to_vec();
-        t.sort();
-        j.formations(p).into_iter().find(|a| matches!(a, Action::Former { nom: n, cases: c, .. } if *n == nom && { let mut c = c.clone(); c.sort(); c == t }))
-    }
-
-    #[test]
-    fn v3_toutes_les_formes_ont_leur_miroir() {
-        let cle = |pts: Vec<(i32, i32)>, cr: Vec<(i32, i32)>, ci: Option<(i32, i32)>| {
-            let tous: Vec<_> = pts.iter().chain(cr.iter()).chain(ci.iter()).cloned().collect();
-            let (r, k) = (tous.iter().map(|x| x.0).min().unwrap(), tous.iter().map(|x| x.1).min().unwrap());
-            let n = |v: Vec<(i32, i32)>| { let mut v: Vec<_> = v.into_iter().map(|x| (x.0 - r, x.1 - k)).collect(); v.sort(); v };
-            (n(pts), n(cr), ci.map(|x| (x.0 - r, x.1 - k)))
-        };
-        for nom in 0..NB_NOMS {
-            let g = gab(nom, 3);
-            let cles: Vec<_> = g.iter().map(|g| cle(g.pts.to_vec(), g.creux.to_vec(), g.cible)).collect();
-            for x in g {
-                let m = |v: &[(i32, i32)]| v.iter().map(|&(r, k)| (r, -k)).collect::<Vec<_>>();
-                assert!(cles.contains(&cle(m(x.pts), m(x.creux), x.cible.map(|(r, k)| (r, -k)))), "miroir manquant : figure {}", nom);
-            }
-        }
-        assert_eq!(gab(SACRIFICE5 as usize, 2).len(), 4);
-        assert_eq!(gab(SACRIFICE5 as usize, 3).len(), 8);
-    }
-
-    #[test]
-    fn v3_diagonale_debloque_et_reserve_hors_plateau() {
-        let d = vec![DIAGONALE, ANGLE, LIGNE, ZIGZAG, RESA_FIG];
-        let mut j = nouveau(d.clone(), d.clone(), 8);
-        let p = vers_tactique(&mut j);
-        let cs = placer(&mut j, p, &[(2, 2), (3, 3), (4, 4)]);
-        let a = trouver_forme(&j, p, DIAGONALE, &cs).expect("diagonale");
-        j.jouer(&a);
-        assert_eq!((j.rows, j.cols), (18, 18));
-        let acts = j.actions_legales();
-        assert_eq!(acts.len(), 18 * 18 - 64, "toutes les cases grisées, et rien d'autre");
-        // on débloque 6 cases au-dessus du plateau (ancienne case (0,0) = (5,5))
-        for (r, k) in [(4, 5), (4, 6), (4, 7), (4, 8), (3, 5), (3, 8)] {
-            let c = j.cell(r, k);
-            assert!(j.actions_legales().contains(&Action::Debloquer(c)));
-            j.jouer(&Action::Debloquer(c));
-        }
-        assert_eq!((j.rows, j.cols), (10, 8), "les bandes vides disparaissent");
-        assert_eq!(j.origine, (2, 0));
-        assert_eq!(j.existe.iter().filter(|x| **x).count(), 64 + 6);
-        let (neuve, absente) = (j.cell(1, 0), j.cell(0, 1));
-        assert_eq!(j.resa[neuve as usize], 1 << p);
-        assert!(j.peut_poser(p, neuve, false) && !j.peut_poser(1 - p, neuve, false));
-        assert!(!j.peut_poser(p, absente, false));
-        assert_eq!(j.pts[j.cell(4, 2) as usize], p as i8, "les points suivent leur case");
-        assert!(j.figs[0].cases.contains(&j.cell(5, 3)));
-    }
-
-    #[test]
-    fn v3_ouverture_ciblee() {
-        let d = vec![OUVERTURE_FIG, ANGLE, LIGNE, ZIGZAG, NIVEAU];
-        for garder in [true, false] {
-            let mut j = nouveau(d.clone(), d.clone(), 12);
-            let p = vers_tactique(&mut j);
-            let q = 1 - p;
-            let adv = placer(&mut j, q, &[(8, 8), (8, 9), (9, 8)]);
-            j.creer_figure(q, ANGLE, &adv, &[]);
-            let cs = placer(&mut j, p, &[(4, 2), (2, 2), (2, 4)]);
-            let a = trouver_forme(&j, p, OUVERTURE_FIG, &cs).expect("ouverture ciblée");
-            assert!(matches!(&a, Action::Former { creux, .. } if creux.len() == 2));
-            j.jouer(&a); // une seule figure à cibler : choix automatique, puis une seule question
-            assert!(matches!(j.pile.last(), Some(Frame::Disloc { .. })));
-            j.jouer(if garder { &Action::Pointille } else { &Action::Disloquer });
-            assert!(adv.iter().all(|&c| j.ouvert(q, c)), "tous les points sont ouverts");
-            assert!(!matches!(j.pile.last(), Some(Frame::Disloc { .. })), "la question n'est posée qu'une fois");
-            assert_eq!(j.nb_figures(q), garder as i32);
-        }
-    }
-
-    #[test]
-    fn v3_bident_recompense_chaque_point() {
-        let d = vec![BIDENT, ANGLE, LIGNE, ZIGZAG, NIVEAU];
-        let mut j = nouveau(d.clone(), d.clone(), 12);
-        let p = vers_tactique(&mut j);
-        let cs = placer(&mut j, p, &[(2, 2), (4, 3), (2, 4)]);
-        let a = trouver_forme(&j, p, BIDENT, &cs).expect("bident");
-        j.jouer(&a);
-        j.pile = vec![Frame::Tactique(p), Frame::Poser { p, n: 2, mode: Mode::Extra }];
-        j.jouer(&Action::Poser(j.cell(8, 8)));
-        assert!(matches!(j.pile.last(), Some(Frame::Bident { .. })));
-        j.jouer(&Action::Bouclier(j.cell(8, 8)));
-        assert!(j.boucliers[j.cell(8, 8) as usize]);
-        j.jouer(&Action::Poser(j.cell(9, 9)));
-        j.jouer(&Action::Reserver(j.cell(0, 0)));
-        assert_eq!(j.resa[0], 1 << p);
-        assert!(!matches!(j.pile.last(), Some(Frame::Bident { .. })));
-    }
-
-    #[test]
-    fn v3_ascension_paie_les_points_ouverts() {
-        let d = vec![ASCENSION, ANGLE, LIGNE, ZIGZAG, NIVEAU];
-        let mut j = nouveau(d.clone(), d.clone(), 12);
-        let p = j.decideur().unwrap();
-        let cs = placer(&mut j, p, &[(0, 0), (0, 1)]);
-        j.creer_figure(p, ASCENSION, &cs, &[]);
-        placer(&mut j, p, &[(5, 5), (7, 7), (9, 9)]);
-        let i = j.cell(3, 3) as usize;
-        j.pts[i] = NEUTRE;
-        j.dec[p as usize] = 0;
-        j.debut_tour(p);
-        assert_eq!(j.dec[p as usize], 10 + 6, "+2 par point ouvert, sans compter le neutre");
-        let n = j.niveau(p);
-        j.pile = vec![Frame::Echeance(p)];
-        j.avancer();
-        assert_eq!(j.niveau(p), n, "le niveau ne monte plus");
-    }
-
-    #[test]
-    fn v3_remplacement_protege_et_reserve() {
-        let d = vec![REMPLACEMENT, DESTRUCTION2, LIGNE, ZIGZAG, NIVEAU];
-        let mut j = nouveau(d.clone(), d.clone(), 12);
-        let p = vers_tactique(&mut j);
-        let cs = placer(&mut j, p, &[(3, 1), (3, 0), (2, 1), (3, 2)]); // losange : ancienne forme de la double destruction
-        let x = placer(&mut j, 1 - p, &[(8, 8)])[0];
-        let a = trouver_forme(&j, p, REMPLACEMENT, &cs).expect("nouvelle forme du remplacement");
-        assert!(trouver_forme(&j, p, DESTRUCTION2, &cs).is_none());
-        j.jouer(&a);
-        j.jouer(&Action::Cibler(x));
-        assert_eq!(j.pts[x as usize], p as i8);
-        assert!(j.boucliers[x as usize]);
-        assert_eq!((j.resa[x as usize], j.resa_ligne[x as usize]), (1 << p, 1 << p));
-    }
-
-    #[test]
-    fn v3_neutre_utilisable_tout_de_suite() {
-        let d = vec![NEUTRE_FIG, ANGLE, LIGNE, ZIGZAG, NIVEAU];
-        let mut j = nouveau(d.clone(), d.clone(), 12);
-        let p = vers_tactique(&mut j);
-        placer(&mut j, p, &[(5, 5), (5, 6)]);
-        let c = j.cell(6, 5);
-        j.pts[c as usize] = NEUTRE;
-        j.naissance[c as usize] = j.tour_n;
-        assert!(j.formations(p).iter().any(|a| matches!(a, Action::Former { nom, cases, .. } if *nom == ANGLE && cases.contains(&c))));
-        let a = trouver_forme(&j, p, NEUTRE_FIG, &[c]).expect("figure du neutre avec un point neutre");
-        j.jouer(&a);
-        assert!(j.ferme_par(c, p));
-        j.jouer(&Action::Poser(j.cell(0, 0)));
-        assert!(!j.formations(p).iter().any(|a| matches!(a, Action::Former { nom, .. } if *nom == NEUTRE_FIG)), "une fois par tour");
-    }
-
-    #[test]
-    fn v3_un_point_rouvert_appartient_a_deux_figures() {
-        let d = vec![ANGLE, OUVERTURE, LIGNE, ZIGZAG, NIVEAU];
-        let mut j = nouveau(d.clone(), d.clone(), 12);
-        let p = vers_tactique(&mut j);
-        let cs = placer(&mut j, p, &[(4, 4), (4, 5), (5, 4)]);
-        j.creer_figure(p, ANGLE, &cs, &[]);
-        j.ouvrir_point(p, cs[0], p);
-        j.jouer(&Action::Pointille);
-        let l = [cs[0], j.cell(3, 4), j.cell(2, 4)];
-        placer(&mut j, p, &[(3, 4), (2, 4)]);
-        j.creer_figure(p, LIGNE, &l, &[]);
-        assert_eq!(j.nb_figures(p), 2);
-        assert!(j.figs[0].pointille && !j.figs[1].pointille);
-        assert_eq!(j.figs.iter().filter(|f| f.cases.contains(&cs[0])).count(), 2);
-        j.detruire_point(cs[0]);
-        assert_eq!(j.nb_figures(p), 0, "détruire le point commun disloque les deux");
-    }
-
-    #[test]
-    fn v3_dislocation_automatique_si_le_choix_est_inutile() {
-        let d = vec![ANGLE, OUVERTURE, LIGNE, CROIX, CHEVRON];
-        let mut j = nouveau(d.clone(), d.clone(), 12);
-        let p = vers_tactique(&mut j);
-        let cs = placer(&mut j, p, &[(4, 4), (4, 5), (5, 4)]);
-        j.creer_figure(p, ANGLE, &cs, &[]);
-        j.ouvrir_point(p, cs[0], p);
-        assert!(!matches!(j.pile.last(), Some(Frame::Disloc { .. })));
-        assert!(j.figs.is_empty());
-        // une figure permanente garde le choix : la disloquer lui ferait perdre son effet
-        let cr = placer(&mut j, p, &[(8, 7), (7, 8), (8, 8), (8, 9), (9, 8)]);
-        j.creer_figure(p, CROIX, &cr, &[]);
-        j.ouvrir_point(p, cr[0], p);
-        assert!(matches!(j.pile.last(), Some(Frame::Disloc { .. })));
-    }
-
     #[test]
     fn parties_aleatoires_toutes_figures() {
         let mut graine: u64 = 88172645463325252;
@@ -2131,8 +1708,6 @@ mod tests {
                 pas += 1;
                 assert_eq!(j.pts.len(), j.nb_cases());
                 assert_eq!(j.resa.len(), j.nb_cases());
-                assert_eq!(j.existe.len(), j.nb_cases());
-                assert!((0..j.nb_cases()).all(|i| j.existe[i] || (j.pts[i] == AUCUN && j.resa[i] == 0 && j.creux[i] == 0)), "rien hors du plateau");
                 for f in &j.figs {
                     assert!(f.cases.iter().all(|&c| (c as usize) < j.nb_cases()));
                 }

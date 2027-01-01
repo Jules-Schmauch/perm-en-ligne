@@ -2,7 +2,7 @@
 //! choisisse les coups que l'humain a joués dans les parties enregistrées.
 
 use crate::bot::*;
-
+use crate::jeu::*;
 use crate::partie::*;
 
 pub struct Echantillon {
